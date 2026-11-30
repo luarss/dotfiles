@@ -28,6 +28,9 @@ and the zsh wrappers from `providers.json`.
   activity across `~/work` and `~/projects` + Claude & Antigravity usage; Claude
   includes the `a-claude` profile, override with `PRODWATCH_EXTRA_CLAUDE_DIRS`); symlinked on the
   work laptop only
+- `bin/prune-disk` — disk cleanup playbook (docker + colima fstrim,
+  package caches, stale `node_modules`, manual-review report); dry run by
+  default, `--run` asks before each step, `-y` skips the prompts
 - `office-mac/` — setup scripts for the shared office Macs, run by hand (not
   wired into `install.sh`): `init.sh` disables AC sleep and starts the Twingate
   connector (tokens from GCP Secret Manager; needs docker + authenticated

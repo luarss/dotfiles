@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+read -ra WORK_DIRS <<< "${PRUNE_DISK_WORK_DIRS:-$HOME/work $HOME/projects}"
+STALE_DAYS="${PRUNE_DISK_STALE_DAYS:-30}"
+ALL_STEPS=(docker caches node-modules report)
+
+run_mode=false
+assume_yes=false
+selected_steps=()
+
+usage() {
+  cat <<EOF
+Usage: prune-disk [--run] [-y] [step...]
+
+Without --run, prints what each step would do (dry run).
+  --run   execute the steps, asking before each one
+  -y      with --run, do not ask
+Steps: ${ALL_STEPS[*]} (default: all)
+EOF
+}
+
+parse_args() {
+  while (($#)); do
+    case "$1" in
+      --run) run_mode=true ;;
+      -y) assume_yes=true ;;
+      -h | --help) usage; exit 0 ;;
+      docker | caches | node-modules | report) selected_steps+=("$1") ;;
+      *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+  done
+  ((${#selected_steps[@]})) || selected_steps=("${ALL_STEPS[@]}")
+}
+
+has() { command -v "$1" >/dev/null 2>&1; }
+
+size_of() { du -sh "$1" 2>/dev/null | cut -f1; }
+
+confirm() {
+  $assume_yes && return 0
+  printf "%s [y/N] " "$1"
+  local answer
+  read -r answer
+  [[ "$answer" =~ ^[Yy]$ ]]
+}
+
+run_cmd() {
+  if $run_mode; then
+    echo "+ $*"
+    "$@" || echo "  failed: $*" >&2
+  else
+    echo "  would run: $*"
+  fi
+}
+
+step_header() { printf "\n== %s ==\n" "$1"; }
+
+docker_step() {
+  step_header "docker"
+  if ! has docker || ! docker info >/dev/null 2>&1; then
+    echo "  docker not running, skipping"
+    return
+  fi
+  docker system df
+  if $run_mode && ! confirm "Prune docker build cache and unused images?"; then
+    return
+  fi
+  run_cmd docker builder prune -af
+  run_cmd docker image prune -af
+
+  local unused_volumes
+  unused_volumes=$(docker volume ls -qf dangling=true | wc -l | tr -d ' ')
+  echo "  $unused_volumes volumes not attached to any container (stopped containers' data counts as attached)"
+  if ! $run_mode || confirm "Delete these $unused_volumes volumes permanently?"; then
+    run_cmd docker volume prune -af
+  fi
+
+  if has colima && colima status >/dev/null 2>&1; then
+    run_cmd colima ssh -- sudo fstrim -av
+  fi
+}
+
+cache_commands() {
+  has uv && echo "uv cache prune"
+  has pnpm && echo "pnpm store prune"
+  has npm && echo "npm cache clean --force"
+  has yarn && echo "yarn cache clean"
+  has go && echo "go clean -cache"
+  has brew && echo "brew cleanup -s"
+}
+
+caches_step() {
+  step_header "caches"
+  local cache_dir
+  for cache_dir in "$HOME/.cache/uv" "$HOME/Library/pnpm" "$HOME/.npm" "$HOME/Library/Caches/Yarn" \
+    "$HOME/Library/Caches/go-build" "$HOME/Library/Caches/Homebrew" "$HOME/Library/Caches/trivy" \
+    "$HOME/Library/Caches/com.microsoft.VSCode.ShipIt"; do
+    [[ -d "$cache_dir" ]] && printf "  %-8s %s\n" "$(size_of "$cache_dir")" "$cache_dir"
+  done
+  if $run_mode && ! confirm "Clean package manager caches?"; then
+    return
+  fi
+  local command
+  while IFS= read -r command; do
+    read -ra words <<< "$command"
+    run_cmd "${words[@]}"
+  done < <(cache_commands)
+  run_cmd rm -rf "$HOME/Library/Caches/trivy" "$HOME/Library/Caches/com.microsoft.VSCode.ShipIt"
+}
+
+stale_node_modules() {
+  local work_dir
+  for work_dir in "${WORK_DIRS[@]}"; do
+    [[ -d "$work_dir" ]] || continue
+    find "$work_dir" -maxdepth 4 -type d -name node_modules -prune -mtime +"$STALE_DAYS" -print 2>/dev/null
+  done
+}
+
+node_modules_step() {
+  step_header "node-modules (not reinstalled in $STALE_DAYS days)"
+  local stale_dirs=()
+  local node_modules_dir
+  while IFS= read -r node_modules_dir; do
+    stale_dirs+=("$node_modules_dir")
+    printf "  %-8s %s\n" "$(size_of "$node_modules_dir")" "$node_modules_dir"
+  done < <(stale_node_modules)
+  if ((${#stale_dirs[@]} == 0)); then
+    echo "  none found"
+    return
+  fi
+  for node_modules_dir in "${stale_dirs[@]}"; do
+    if ! $run_mode || confirm "Delete $node_modules_dir?"; then
+      run_cmd rm -rf "$node_modules_dir"
+    fi
+  done
+}
+
+report_step() {
+  step_header "review manually"
+  local review_dir
+  for review_dir in "$HOME/Downloads" "$HOME/Desktop" "$HOME/Library/CloudStorage" \
+    "$HOME/work/archives" "$HOME/Library/Application Support/Claude" \
+    "$HOME/Library/Application Support/Google" "$HOME/.claude/projects"; do
+    [[ -d "$review_dir" ]] && printf "  %-8s %s\n" "$(size_of "$review_dir")" "$review_dir"
+  done
+  echo "  CloudStorage: use Selective Sync / online-only, and add the folder to Spotlight Privacy so it stays online-only"
+}
+
+main() {
+  parse_args "$@"
+  $run_mode || echo "Dry run. Re-run with --run to apply."
+  df -h "$HOME" | tail -1
+  local step
+  for step in "${selected_steps[@]}"; do
+    case "$step" in
+      docker) docker_step ;;
+      caches) caches_step ;;
+      node-modules) node_modules_step ;;
+      report) report_step ;;
+    esac
+  done
+  echo
+  df -h "$HOME" | tail -1
+}
+
+main "$@"
