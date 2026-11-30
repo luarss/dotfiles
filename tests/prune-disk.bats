@@ -15,6 +15,7 @@ setup() {
     printf '#!/usr/bin/env bash\necho "%s $*" >> "$CALLS"\n' "$tool" > "$ROOT/bin/$tool"
     chmod +x "$ROOT/bin/$tool"
   done
+  printf '[[ "$*" == "context show" ]] && echo colima || true\n' >> "$ROOT/bin/docker"
   export PATH="$ROOT/bin:$PATH"
 }
 
@@ -33,6 +34,32 @@ make_node_modules() {
   [[ "$output" == *"would run: docker builder prune -af"* ]]
   [[ "$output" == *"would run: uv cache prune"* ]]
   ! grep -qE "prune|clean" "$CALLS"
+}
+
+@test "prints measured sizes for existing directories only" {
+  mkdir -p "$HOME/.npm" "$HOME/Downloads"
+  head -c 2000000 /dev/zero > "$HOME/.npm/blob"
+  run bash "$SCRIPT" --sizes caches report
+  [ "$status" -eq 0 ]
+  [[ "$output" =~ [0-9.]+M\ +$HOME/.npm ]]
+  [[ "$output" == *"$HOME/Downloads"* ]]
+  [[ "$output" != *"$HOME/.cache/uv"* ]]
+}
+
+@test "without --sizes lists directories without measuring them" {
+  mkdir -p "$HOME/.npm"
+  run bash "$SCRIPT" caches
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"$HOME/.npm"* ]]
+  [[ "$output" != *"Measuring sizes"* ]]
+  [[ ! "$output" =~ [0-9.]+[KMG]\ +$HOME/.npm ]]
+}
+
+@test "skips fstrim when docker is not using colima" {
+  sed -i.bak 's/echo colima/echo default/' "$ROOT/bin/docker"
+  run bash "$SCRIPT" --run -y docker
+  [ "$status" -eq 0 ]
+  ! grep -q "fstrim" "$CALLS"
 }
 
 @test "--run -y executes docker and cache cleanup" {
