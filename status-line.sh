@@ -52,8 +52,6 @@ PROJECT_MIN_ELAPSED_FRAC=0.02
 USAGE_ENDPOINT="https://api.anthropic.com/api/oauth/usage"
 USAGE_CACHE_TTL=300
 USAGE_MAX_BACKOFF=1800
-USAGE_CACHE_FILE="${CLAUDE_USAGE_CACHE:-${TMPDIR:-/tmp}/claude-statusline-usage.json}"
-USAGE_FAILURES_FILE="${USAGE_CACHE_FILE}.failures"
 
 # Cache hit rate thresholds.
 # ~90% is the healthy target on active sessions; the Claude Code team alerts
@@ -140,6 +138,21 @@ else
     fi
     shopt -u nocasematch
 fi
+
+resolve_profile_dir() {
+    if [[ -n "${CLAUDE_CONFIG_DIR:-}" ]]; then
+        PROFILE_DIR="${CLAUDE_CONFIG_DIR%/}"
+    elif [[ "$TRANSCRIPT" == /*/projects/* ]]; then
+        PROFILE_DIR="${TRANSCRIPT%%/projects/*}"
+    else
+        PROFILE_DIR="$HOME/.claude"
+    fi
+    PROFILE_HASH=$(printf %s "$PROFILE_DIR" | shasum -a 256 | cut -c1-8)
+}
+
+resolve_profile_dir
+USAGE_CACHE_FILE="${CLAUDE_USAGE_CACHE:-${TMPDIR:-/tmp}/claude-statusline-usage-${PROFILE_HASH}.json}"
+USAGE_FAILURES_FILE="${USAGE_CACHE_FILE}.failures"
 
 _cwd="$CWD"
 while [[ "$_cwd" == */ && "$_cwd" != "/" ]]; do _cwd="${_cwd%/}"; done
@@ -385,12 +398,11 @@ project_7d_usage() {
 
 read_oauth_token() {
     if [[ "$OSTYPE" == darwin* ]]; then
-        local config_dir_hash
-        config_dir_hash=$(printf %s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" | shasum -a 256 | cut -c1-8)
-        security find-generic-password -s "Claude Code-credentials-$config_dir_hash" -w 2>/dev/null ||
-            security find-generic-password -s "Claude Code-credentials" -w 2>/dev/null
+        security find-generic-password -s "Claude Code-credentials-$PROFILE_HASH" -w 2>/dev/null ||
+            { [[ "$PROFILE_DIR" == "$HOME/.claude" ]] &&
+                security find-generic-password -s "Claude Code-credentials" -w 2>/dev/null; }
     else
-        cat "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json" 2>/dev/null
+        cat "$PROFILE_DIR/.credentials.json" 2>/dev/null
     fi | jq -r '.claudeAiOauth.accessToken // empty' 2>/dev/null
 }
 

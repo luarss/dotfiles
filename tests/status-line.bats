@@ -351,3 +351,46 @@ stub_fetch() {
   plain=$(strip_ansi "$(sl 300 "$(json_both 36 "$(( $(now) + 8000 ))" 18 "$(( $(now) + 185000 ))")")")
   [[ "$(usage_line "$plain")" == *"Fable 9% (resets "* ]]
 }
+
+# ─── per-profile usage cache ──────────────────────────────────────────────────
+
+json_profile() {
+  printf '{"model":{"display_name":"Test","id":"claude-opus-5"},"workspace":{"current_dir":"%s"},"transcript_path":"%s/projects/proj/session.jsonl","rate_limits":{"seven_day":{"used_percentage":5,"resets_at":%s}}}\n' \
+    "$DIRPATH" "$1" "$(( $(now) + 185000 ))"
+}
+
+sl_profile() {
+  local cache_root="$1" profile="$2" percent="$3"
+  usage_response "$percent" > "$RESPONSE_FILE"
+  env -u CLAUDE_CONFIG_DIR -u CLAUDE_USAGE_CACHE TMPDIR="$cache_root" COLUMNS=300 SHOW_USAGE_LIMITS=1 \
+    CLAUDE_USAGE_FETCH_CMD="cat '$RESPONSE_FILE'" \
+    bash "$SL" <<< "$(json_profile "$profile")"
+}
+
+profile_hash() {
+  printf %s "$1" | shasum -a 256 | cut -c1-8
+}
+
+@test "usage cache is keyed by the profile in transcript_path" {
+  cache_root="$WORKDIR/cache-${BATS_TEST_NUMBER}"
+  mkdir -p "$cache_root"
+  main_profile="$WORKDIR/home/.claude"
+  alt_profile="$WORKDIR/home/.claude-alt-profile"
+
+  sl_profile "$cache_root" "$main_profile" 27 >/dev/null
+  out=$(sl_profile "$cache_root" "$alt_profile" 6)
+
+  [ -f "$cache_root/claude-statusline-usage-$(profile_hash "$main_profile").json" ]
+  [ -f "$cache_root/claude-statusline-usage-$(profile_hash "$alt_profile").json" ]
+  [[ "$(strip_ansi "$out")" == *"Fable 6%"* ]]
+}
+
+@test "CLAUDE_CONFIG_DIR wins over transcript_path for the cache key" {
+  cache_root="$WORKDIR/cache-${BATS_TEST_NUMBER}"
+  mkdir -p "$cache_root"
+  usage_response 9 > "$RESPONSE_FILE"
+  CLAUDE_CONFIG_DIR="$WORKDIR/explicit" TMPDIR="$cache_root" COLUMNS=300 SHOW_USAGE_LIMITS=1 \
+    CLAUDE_USAGE_FETCH_CMD="cat '$RESPONSE_FILE'" \
+    bash "$SL" <<< "$(json_profile "$WORKDIR/home/.claude-alt-profile")" >/dev/null
+  [ -f "$cache_root/claude-statusline-usage-$(profile_hash "$WORKDIR/explicit").json" ]
+}
