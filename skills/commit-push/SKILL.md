@@ -1,5 +1,7 @@
 ---
-description: Stage, commit (Conventional Commits), push
+name: commit-push
+description: Stage, commit (Conventional Commits), and push changes to the remote branch.
+disable-model-invocation: true
 ---
 
 1. Run in parallel: `git status`, `git diff`, `git diff --cached`, `git log -n 5 --oneline`.

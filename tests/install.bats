@@ -288,6 +288,52 @@ EOF
   run bash "$INSTALL_SCRIPT"
   [ "$status" -eq 0 ]
   [ ! -e "$HOME/.gemini/config/config.json" ]
+  [ ! -e "$HOME/.gemini/config/skills" ]
+}
+
+@test "shared_skills_linked_for_claude_profiles_and_antigravity_on_macos" {
+  uname() { echo "Darwin"; }
+  hostname() { echo "personal-macbook-pro"; }
+  export -f uname hostname
+
+  local dotfiles
+  dotfiles="$(cd "$(dirname "$INSTALL_SCRIPT")" && pwd)"
+
+  # Simulate a stale repo symlink from the pre-migration commands/ dir plus a user-owned file
+  mkdir -p "$HOME/.claude/commands"
+  ln -s "$dotfiles/commands/commit-push.md" "$HOME/.claude/commands/commit-push.md"
+  echo "keep me" > "$HOME/.claude/commands/custom-local.md"
+
+  run bash "$INSTALL_SCRIPT"
+  [ "$status" -eq 0 ]
+
+  # Single source of truth: skills/commit-push linked to all Claude profiles + Antigravity
+  [ -L "$HOME/.claude/skills/commit-push" ]
+  [ "$(readlink "$HOME/.claude/skills/commit-push")" = "$dotfiles/skills/commit-push/" ]
+  [ -L "$HOME/.claude-second-profile/skills/commit-push" ]
+  [ -L "$HOME/.claude-third-profile/skills/commit-push" ]
+  [ -L "$HOME/.gemini/config/skills/commit-push" ]
+  [ "$(readlink "$HOME/.gemini/config/skills/commit-push")" = "$dotfiles/skills/commit-push/" ]
+
+  # Stale repo command symlink cleaned up; local user command file preserved
+  [ ! -e "$HOME/.claude/commands/commit-push.md" ]
+  [ ! -L "$HOME/.claude/commands/commit-push.md" ]
+  [ -f "$HOME/.claude/commands/custom-local.md" ]
+}
+
+@test "install_agy_skills_leaves_real_directory_untouched" {
+  uname() { echo "Darwin"; }
+  hostname() { echo "personal-macbook-pro"; }
+  export -f uname hostname
+
+  mkdir -p "$HOME/.gemini/config/skills/commit-push"
+  echo "custom" > "$HOME/.gemini/config/skills/commit-push/SKILL.md"
+
+  run bash "$INSTALL_SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"SKIP  $HOME/.gemini/config/skills/commit-push (exists and is not a symlink)"* ]]
+  [ ! -L "$HOME/.gemini/config/skills/commit-push" ]
+  grep -qx "custom" "$HOME/.gemini/config/skills/commit-push/SKILL.md"
 }
 
 @test "permissions_parity_between_claude_and_antigravity" {

@@ -120,11 +120,12 @@ generate_zsh_profiles() {
   echo "GEN   $out"
 }
 
-install_skills() {
+_link_skills_dir() {
   local skills_src="$DOTFILES/skills"
-  local skills_dst="$HOME/.claude/skills"
+  local skills_dst="$1"
   mkdir -p "$skills_dst"
   for skill_dir in "$skills_src"/*/; do
+    [ -d "$skill_dir" ] || continue
     local name dst
     name="$(basename "$skill_dir")"
     dst="$skills_dst/$name"
@@ -136,6 +137,24 @@ install_skills() {
     fi
     ln -sfn "$skill_dir" "$dst"
     echo "LINK  $dst -> $skill_dir"
+  done
+}
+
+install_skills() {
+  local profile
+  for profile in "${_claude_profiles[@]}"; do
+    _link_skills_dir "$HOME/$profile/skills"
+    # Clean up stale symlinks left behind when commands/*.md migrated to skills/.
+    local stale_cmd
+    for stale_cmd in "$HOME/$profile/commands"/*.md; do
+      [ -L "$stale_cmd" ] || continue
+      case "$(readlink "$stale_cmd")" in
+        "$DOTFILES/commands/"*)
+          rm -f "$stale_cmd"
+          echo "RM    $stale_cmd (migrated to skills/)"
+          ;;
+      esac
+    done
   done
 }
 
@@ -568,23 +587,6 @@ install_hooks() {
   done
 }
 
-install_commands() {
-  local commands_src="$DOTFILES/commands"
-  [ -d "$commands_src" ] || return 0
-  for profile in "${_claude_profiles[@]}"; do
-    local commands_dst="$HOME/$profile/commands"
-    mkdir -p "$commands_dst"
-    for cmd in "$commands_src"/*.md; do
-      [ -e "$cmd" ] || continue
-      local name dst
-      name="$(basename "$cmd")"
-      dst="$commands_dst/$name"
-      ln -sf "$cmd" "$dst"
-      echo "LINK  $dst -> $cmd"
-    done
-  done
-}
-
 install_ghostty_config() {
   local ghostty_dst="$HOME/.config/ghostty"
   mkdir -p "$ghostty_dst"
@@ -734,6 +736,13 @@ install_antigravity_desktop_settings() {
   echo "SET   $dst <- file-permissions.json (globalPermissionGrants)"
 }
 
+# Antigravity (CLI + 2.0 Desktop) skills — single source of truth shared with
+# Claude Code via $DOTFILES/skills/. Global skills in ~/.gemini/config/skills/
+# are discovered by both Antigravity surfaces and exposed as /<skill-name>.
+install_agy_skills() {
+  _link_skills_dir "$HOME/.gemini/config/skills"
+}
+
 # When sourced (e.g. by tests that want a single function), stop here so only
 # the function definitions above load and none of the install steps below run.
 [ "${BASH_SOURCE[0]}" != "${0}" ] && return 0
@@ -782,7 +791,7 @@ symlink .env.example
 if [ "$IS_DARWIN" = 1 ]; then
   generate_profiles
   generate_zsh_profiles
-  # Profile directories — used by install_commands to fan out shared commands
+  # Profile directories — used by install_skills to fan out shared skills
   _claude_profiles=()
   while IFS= read -r _dir; do _claude_profiles+=("$_dir"); done \
     < <(jq -r '.[].dir' "$DOTFILES/providers.json")
@@ -791,14 +800,11 @@ else
   _claude_profiles=(".claude")
 fi
 
-# Install skills into ~/.claude/skills (append-only)
+# Install shared skills (including slash commands like /commit-push) into each profile
 install_skills
 
 # Install hooks into ~/.claude/hooks (per-file symlinks, idempotent)
 install_hooks
-
-# Install shared slash commands into each profile's commands/ dir
-install_commands
 
 if [ "$IS_DARWIN" = 1 ]; then
   # Symlink plugin lock so installed SHAs are pinned across machines. Skipped on
@@ -847,6 +853,9 @@ if [ "$IS_DARWIN" = 1 ]; then
 
   # Antigravity 2.0 (Desktop Electron app / IDE) settings: global permission grants
   install_antigravity_desktop_settings
+
+  # Antigravity (CLI + 2.0 Desktop) shared skills from $DOTFILES/skills/
+  install_agy_skills
 
   install_grok_guard
 fi

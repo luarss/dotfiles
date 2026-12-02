@@ -74,7 +74,7 @@ export XIAOMI_AUTH_TOKEN="..."      # for d-claude / cl mimo
 ./install.sh
 ```
 
-On macOS the script symlinks dotfiles into `$HOME`, generates every profile's `settings.json` and the zsh wrappers from `providers.json`, and configures git to use `.githooks/` via `core.hooksPath`. It symlinks each profile's `AGENTS.md`. On Linux it installs only the default profile's settings/hooks/skills/commands, plus `~/.zshrc`.
+On macOS the script symlinks dotfiles into `$HOME`, generates every profile's `settings.json` and the zsh wrappers from `providers.json`, and configures git to use `.githooks/` via `core.hooksPath`. It symlinks each profile's `AGENTS.md` and fans out `skills/` into every Claude profile (`~/.claude*/skills/`) and Antigravity (`~/.gemini/config/skills/`). On Linux it installs only the default profile's settings/hooks/skills, plus `~/.zshrc`.
 
 `~/.zshrc` itself is installed differently per OS (`setup_zsh_config` in `install.sh`): on macOS it's a plain symlink (edits are live); on Linux it's a real file containing `source "$DOTFILES/.zshrc"`, deliberately **not** a symlink — bwrap (the sandbox this path targets) follows symlinks when precomputing its tmpfs bind-mount points, so a symlink to an unmounted target fails with ENOENT, while a real file only needs bwrap to resolve two concrete paths.
 
@@ -86,7 +86,7 @@ Google's [Antigravity](https://antigravity.google) operates across two surfaces:
 1. **Antigravity CLI (`agy`)**: Configuration at `~/.gemini/antigravity-cli/settings.json`.
 2. **Antigravity 2.0 Desktop App / IDE**: Global configuration at `~/.gemini/config/config.json`.
 
-`install_agy_settings` and `install_antigravity_desktop_settings` in `install.sh` (Darwin-only, called from `main`) merge security permissions derived from `file-permissions.json` and UI/telemetry overrides from `agy-settings.overrides.json` in-place using jq rather than symlinking wholesale, preserving state written by the applications themselves (`trustedWorkspaces`, `gcp.project`, `autoExecutionPolicy`, `remoteControlHostname`, `themeMode`).
+`install_agy_settings`, `install_antigravity_desktop_settings`, and `install_agy_skills` in `install.sh` (Darwin-only, called from `main`) merge security permissions derived from `file-permissions.json` and UI/telemetry overrides from `agy-settings.overrides.json` in-place using jq rather than symlinking wholesale (preserving app-written state such as `trustedWorkspaces`, `gcp.project`, `autoExecutionPolicy`, `remoteControlHostname`, `themeMode`), and symlink `skills/*/` into `~/.gemini/config/skills/` so both Claude Code and Antigravity share `skills/` as a single source of truth (including `/commit-push`).
 
 The overrides enforce:
 - Disabling telemetry and crash reporting (`enableTelemetry: false`)
