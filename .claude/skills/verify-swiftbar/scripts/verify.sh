@@ -11,6 +11,8 @@ REAL_CACHE="$HOME/.cache/prodwatch"
 SANDBOX_BASE="$(cd "${TMPDIR:-/tmp}" && pwd -P)/verify-swiftbar"
 EVIDENCE_BASE="${VERIFY_SWIFTBAR_EVIDENCE_DIR:-$HOME/.cache/verify-swiftbar}"
 MARKER=".verify-swiftbar-sandbox"
+USAGE_LOCK_NAME="ccusage.lock"
+REFRESH_WAIT="${VERIFY_SWIFTBAR_REFRESH_WAIT:-180}"
 ALLOWED_PARAMS="font size color href refresh"
 
 usage() {
@@ -37,6 +39,7 @@ esac
 
 SANDBOX="$SANDBOX_BASE/$RUN_ID"
 SANDBOX_CACHE="$SANDBOX/cache"
+USAGE_LOCK="$SANDBOX_CACHE/$USAGE_LOCK_NAME"
 EVIDENCE="$EVIDENCE_BASE/$RUN_ID"
 
 iso_with_colon() {
@@ -135,6 +138,7 @@ run_plugin() {
   cat "$dir/stdout.txt"
   echo "--- verify-swiftbar ---"
   echo "exit=$status duration=$(cat "$dir/duration-seconds.txt")s lint: $(tail -1 "$dir/lint.txt")"
+  [ -d "$USAGE_LOCK" ] && echo "WARN a detached ccusage refresh is still running in the sandbox (the usage numbers above predate it: wait for $USAGE_LOCK to go, then run another label)"
   [ -s "$dir/real-cache.diff" ] && echo "WARN real ~/.cache/prodwatch changed during the run (SwiftBar's own refresh, or a leak: see real-cache.diff)"
   echo "evidence: $dir"
   [ "$status" -eq 0 ] && [ "$lint_status" -eq 0 ]
@@ -173,6 +177,18 @@ oracle_git() {
   echo "$commits +$added/-$deleted"
 }
 
+oracle_cost() {
+  local compact="$1" total extra config_dir extra_dirs
+  total="$(ccusage daily --json --since "$compact" 2> /dev/null | jq -r '.daily[-1].totalCost // 0')"
+  IFS=',' read -ra extra_dirs <<<"${PRODWATCH_EXTRA_CLAUDE_DIRS:-$HOME/.claude-alt-profile}"
+  for config_dir in "${extra_dirs[@]}"; do
+    [ -d "$config_dir/projects" ] || continue
+    extra="$(CLAUDE_CONFIG_DIR="$config_dir" ccusage claude daily --json --since "$compact" 2> /dev/null | jq -r '.daily[-1].totalCost // 0')"
+    total="$(awk -v base="${total:-0}" -v extra="${extra:-0}" 'BEGIN{print base + extra}')"
+  done
+  awk -v total="${total:-0}" 'BEGIN{printf "%.2f\n", total}'
+}
+
 oracle_values() {
   local midnight now today since identity_file work_author projects_author
   midnight="$(iso_with_colon '%Y-%m-%dT00:00:00')"
@@ -192,7 +208,7 @@ oracle_values() {
       gh search issues --assignee=@me --created=">=$midnight" --limit 1000 --json url 2> /dev/null; } | jq -rs 'add | map(.url) | unique | length')"
   printf 'issues_closed\t%s\n' "$( { gh search issues --author=@me --closed=">=$midnight" --limit 1000 --json url 2> /dev/null
       gh search issues --assignee=@me --closed=">=$midnight" --limit 1000 --json url 2> /dev/null; } | jq -rs 'add | map(.url) | unique | length')"
-  printf 'cost_total\t%s\n' "$(ccusage daily --json --since "$(date +%Y%m%d)" 2> /dev/null | jq -r '.daily[-1].totalCost // 0 | . * 100 | round / 100')"
+  printf 'cost_total\t%s\n' "$(oracle_cost "$(date +%Y%m%d)")"
   local work projects
   work="$(oracle_git "$HOME/work" "$work_author" "$since")"
   projects="$(oracle_git "$HOME/projects" "$projects_author" "$since")"
@@ -238,17 +254,18 @@ check_run() {
   plugin_values "$dir/stdout.txt" > "$dir/shown.tsv"
   oracle_values > "$dir/expected.tsv"
   iso_with_colon '%Y-%m-%dT%H:%M:%S' > "$dir/checked-at.txt"
-  local key shown expected verdict mismatches=0
+  local key shown expected verdict mismatches
   {
     printf '%-18s %-14s %-14s %s\n' FIELD SHOWN ORACLE VERDICT
     while IFS=$'\t' read -r key shown; do
       expected="$(awk -F'\t' -v k="$key" '$1==k{print $2}' "$dir/expected.tsv")"
       verdict="$(classify "$key" "$shown" "$expected")"
-      case "$verdict" in MISMATCH|MISSING) mismatches=$((mismatches + 1)) ;; esac
       printf '%-18s %-14s %-14s %s\n' "$key" "${shown:--}" "${expected:--}" "$verdict"
     done < "$dir/shown.tsv"
-    echo "mismatches=$mismatches ran-at=$(cat "$dir/ran-at.txt") checked-at=$(cat "$dir/checked-at.txt")"
-  } | tee "$dir/verdict.txt"
+  } > "$dir/verdict.txt"
+  mismatches="$(awk '$NF == "MISMATCH" || $NF == "MISSING"{count++} END{print count + 0}' "$dir/verdict.txt")"
+  echo "mismatches=$mismatches ran-at=$(cat "$dir/ran-at.txt") checked-at=$(cat "$dir/checked-at.txt")" >> "$dir/verdict.txt"
+  cat "$dir/verdict.txt"
   [ "$mismatches" -eq 0 ]
 }
 
@@ -270,7 +287,7 @@ live_refresh() {
   local width
   width="$(sips -g pixelWidth "$dir/screen-1.png" 2> /dev/null | awk '/pixelWidth/{print $2}')"
   for frame in $(seq 1 "$frames"); do
-    [ -n "$width" ] && sips -c 80 "$width" --cropOffset 0 0 "$dir/screen-$frame.png" --out "$dir/menubar-$frame.png" > /dev/null 2>&1 || true
+    [ -n "$width" ] && sips -c 80 "$width" --cropOffset 1 1 "$dir/screen-$frame.png" --out "$dir/menubar-$frame.png" > /dev/null 2>&1 || true
   done
   snapshot_dir "$REAL_CACHE" > "$dir/real-cache-after.txt"
   diff "$dir/real-cache-before.txt" "$dir/real-cache-after.txt" > "$dir/real-cache.diff" || true
@@ -320,11 +337,24 @@ doctor() {
   [ "$failures" -eq 0 ]
 }
 
+wait_for_usage_refresh() {
+  local waited=0
+  while [ -d "$USAGE_LOCK" ] && [ "$waited" -lt "$REFRESH_WAIT" ]; do
+    sleep 1
+    waited=$((waited + 1))
+  done
+  [ ! -d "$USAGE_LOCK" ]
+}
+
 cleanup() {
   case "$SANDBOX" in
     "$SANDBOX_BASE"/?*) ;;
     *) echo "refusing to delete unexpected path: $SANDBOX" >&2; exit 1 ;;
   esac
+  if ! wait_for_usage_refresh; then
+    echo "refusing to delete $SANDBOX: a detached ccusage refresh still holds $USAGE_LOCK after ${REFRESH_WAIT}s (retry later)" >&2
+    exit 1
+  fi
   if [ ! -e "$SANDBOX" ]; then
     echo "nothing to clean: $SANDBOX"
   elif [ -f "$SANDBOX/$MARKER" ]; then

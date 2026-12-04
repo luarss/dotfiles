@@ -7,9 +7,9 @@ description: Drive the real SwiftBar `prodwatch` plugin (dotfiles repo, `.config
 
 `prodwatch.60s.sh` is a SwiftBar plugin. SwiftBar runs it every 60s and renders its stdout. The lines before the first `---` rotate in the menu bar about every 5s. Everything after that is the dropdown. `install.sh` (`install_swiftbar`, work and office machines only) symlinks it into `~/.config/swiftbar/` and points SwiftBar's `PluginDirectory` there.
 
-The plugin reads real data: one GitHub GraphQL call (cached for `PRODWATCH_GH_TTL`, 300s), `ccusage` (cached for 600s), `git log` over `~/work/*` and `~/projects/*`, IOKit die temperatures, `df`/`diskutil`, and `ioreg` battery data. `tests/prodwatch.bats` stubs all of these. This skill does the opposite: it runs the real plugin against real sources and checks what it prints.
+The plugin reads real data: one GitHub GraphQL call (cached for `PRODWATCH_GH_TTL`, 300s), `ccusage` (cached for 600s, refreshed by a detached process that the plugin waits on for at most `PRODWATCH_USAGE_WAIT`, 20s, and topped up with the Claude usage of every profile in `PRODWATCH_EXTRA_CLAUDE_DIRS`, by default `~/.claude-alt-profile`), `git log` over `~/work/*` and `~/projects/*`, IOKit die temperatures, `df`/`diskutil`, and `ioreg` battery data. `tests/prodwatch.bats` stubs all of these. This skill does the opposite: it runs the real plugin against real sources and checks what it prints.
 
-**Isolation rule:** `run` points `PRODWATCH_CACHE_DIR` at a per-run sandbox, so the plugin never reads or writes `~/.cache/prodwatch`, the cache the live SwiftBar instance uses. A sandbox starts empty, so the first run always makes real GitHub and ccusage calls. Only `live` touches the user's real SwiftBar, and it only asks SwiftBar to refresh (a read-only URL-scheme call).
+**Isolation rule:** `run` points `PRODWATCH_CACHE_DIR` at a per-run sandbox, so the plugin never reads or writes `~/.cache/prodwatch`, the cache the live SwiftBar instance uses. A sandbox starts empty, so the first run always makes real GitHub and ccusage calls. If ccusage outlasts the wait, that first run prints `$0.00 · 0` and `run` warns that the detached refresh is still going; run another label once it finishes. Only `live` touches the user's real SwiftBar: it asks SwiftBar to refresh (a URL-scheme call), then runs the installed plugin once against the real cache, which can refresh that cache exactly as SwiftBar's own 60s run would.
 
 ## Helper
 
@@ -56,12 +56,12 @@ $V check $RUN baseline
 | `contributions` | GraphQL `contributionsCollection(from: midnight, to: now)` for today's date |
 | `prs` | REST search `gh search prs --author=@me --created=>=midnight` |
 | `issues_opened` / `issues_closed` | `gh search issues`, author ∪ assignee, unique URLs |
-| `cost_total` | `ccusage daily --json` without `--by-agent` |
+| `cost_total` | `ccusage daily --json` without `--by-agent`, plus `ccusage claude daily --json` for each profile in `PRODWATCH_EXTRA_CLAUDE_DIRS` (set it on the helper if the run overrode it) |
 | `work_*` / `projects_*` | `git log --shortstat` over the same repos and author regex (the plugin uses `--numstat`) |
 | `disk_free_percent` | `df -k /System/Volumes/Data` |
 | `temp_avg` | sanity range 20–110°C (no second sensor reader) |
 
-Verdicts: `MATCH`; `DRIFT` (the oracle is slightly higher on a counter that only grows, because `check` runs after `run`); `DRIFT?` (line totals differ, so re-run to confirm); `SANE`; `SKIP` (both values empty); `MISMATCH` and `MISSING` (both count as failures). `check` exits non-zero on any failure. Feature recipes are in [`features/README.md`](features/README.md).
+Verdicts: `MATCH`; `DRIFT` (the oracle is slightly higher on a counter that only grows, because `check` runs after `run`); `DRIFT?` (line totals differ, so re-run to confirm); `SANE`; `SKIP` (both values empty); `MISMATCH` and `MISSING` (both count as failures). `check` exits non-zero on any failure, and `verdict.txt` ends with the `mismatches=N` count. Feature recipes are in [`features/README.md`](features/README.md).
 
 ## Live SwiftBar
 
@@ -69,7 +69,7 @@ Verdicts: `MATCH`; `DRIFT` (the oracle is slightly higher on a counter that only
 $V live $RUN live 4
 ```
 
-This opens `swiftbar://refreshplugin?name=prodwatch`, waits 3s, and then takes `frames` full-screen captures 5s apart (`screen-N.png`) plus an 80px menu-bar crop of each (`menubar-N.png`). It runs the installed plugin once more to write `expected-titles.txt`. Each crop should show one of those title lines, because they rotate. Read the `menubar-*.png` files to compare. This uses the real cache, so its numbers can be up to 5 or 10 minutes older than a sandbox `run`. A fullscreen app hides the menu bar, so a crop can show app content instead. Treat such a frame as unusable, not as a failure, and ask the user to leave a normal desktop in front before re-running. The terminal needs Screen Recording permission. Without it, the captures show only the wallpaper.
+This opens `swiftbar://refreshplugin?name=prodwatch`, waits 3s, and then takes `frames` full-screen captures 5s apart (`screen-N.png`) plus a crop of the top 80px of each (`menubar-N.png`). It runs the installed plugin once more to write `expected-titles.txt`. Each crop should show one of those title lines, because they rotate. Read the `menubar-*.png` files to compare; the title is small in a full-width crop, so zoom into the right half if it is hard to read. This uses the real cache, so its numbers can be up to 5 or 10 minutes older than a sandbox `run`. `expected-titles.txt` is written after the frames, so when that last run refreshes the real cache its numbers are newer than the ones in the frames; a frame that differs only by such a refresh is not a failure. A fullscreen app hides the menu bar, so a crop can show app content instead. Treat such a frame as unusable, not as a failure, and ask the user to leave a normal desktop in front before re-running. The terminal needs Screen Recording permission. Without it, the captures show only the wallpaper.
 
 ## Evidence
 
@@ -92,4 +92,4 @@ Proof standards:
 $V cleanup $RUN
 ```
 
-This deletes only `$TMPDIR/verify-swiftbar/<run-id>` and refuses if the sandbox marker is missing. Evidence is kept, and cleanup prints its path. `live` starts no processes, so it has nothing to tear down.
+This deletes only `$TMPDIR/verify-swiftbar/<run-id>` and refuses if the sandbox marker is missing. A `run` can leave the plugin's detached ccusage refresh behind, so cleanup first waits for the sandbox's `ccusage.lock` to go (up to `VERIFY_SWIFTBAR_REFRESH_WAIT`, 180s) and refuses if it is still held; retry it then. Evidence is kept, and cleanup prints its path. `live` starts nothing that outlives it in the sandbox, so it has nothing to tear down.

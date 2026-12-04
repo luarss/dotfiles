@@ -27,11 +27,11 @@ Preconditions:
 - **Cache reuse.** In the run-id from **Numbers**, run `$V run $RUN reuse` within 300s. `cache.diff` shows no change to `github-*.json`.
 - **TTL expiry.** Run `$V run $RUN refetch -- PRODWATCH_GH_TTL=0`. `cache.diff` shows a new mtime for `github-*.json`.
 - **Rate-limit pause.** Run `$V run $RUN paused -- PRODWATCH_GH_TTL=0 PRODWATCH_GH_MIN_REMAINING=999999`. The cached `remaining` is below the floor and `resetAt` is in the future, so `cache.diff` shows **no** github change, and the title still shows the cached numbers.
-- **Regression check.** `git show 9dc539a:.config/swiftbar/prodwatch.60s.sh > $TMPDIR/old.sh`, then run `PRODWATCH_PLUGIN=$TMPDIR/old.sh $V run sb-old baseline` and `$V check sb-old baseline`. `contributions` shows `0` against the oracle's real count, with `MISMATCH`. This is the bug where the calendar had no `to:` bound.
+- **Regression check.** `git show 9dc539a:.config/swiftbar/prodwatch.60s.sh > $TMPDIR/old.sh`, then run `PRODWATCH_PLUGIN=$TMPDIR/old.sh $V run sb-old baseline` and `$V check sb-old baseline`. This is the bug where the calendar had no `to:` bound: `cache/github-<date>.json` holds a year of `contributionDays` (366 on 2026-12-04) and not just today. Whenever GitHub starts that year tomorrow, `contributions` shows `0` against the oracle's real count, with `MISMATCH`; when the year starts today (as on 2026-12-04 at 12:35 +08:00), the count is right and `contributions` is `MATCH`, so the day count is the proof. That revision also predates the extra-profile usage, so `cost_total` is `MISMATCH` whenever `~/.claude-alt-profile` has usage today.
 
 ## Gotchas
 
-- The `contributionsCollection` calendar needs both `from` and `to`. Without `to`, GitHub returns the year starting **tomorrow**, today drops out, and the count falls to 0.
+- The `contributionsCollection` calendar needs both `from` and `to`. Without `to`, GitHub returns a whole year from a start date it picks. When that start is **tomorrow**, today drops out and the count falls to 0.
 - Contributions are not commits. They include PRs, issues, and reviews, and GitHub counts them a little later than the push. The title can legitimately exceed `Work today`'s commit count.
 - `GH_TOKEN=invalid` only overrides the keyring for that one process. It does not log you out.
 - `DRIFT` on `prs` or `contributions` just means you did something on GitHub between `run` and `check`. Re-run both to confirm.
