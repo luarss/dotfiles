@@ -23,7 +23,7 @@ Preconditions:
 - **Disk.** Run `$V run $RUN baseline`, then `$V check $RUN baseline`. `disk_free_percent` is `MATCH` (within 1 point). `Disk · SMART` matches `diskutil info disk0 | grep 'SMART Status'`.
 - **Temperature.** `temp_avg` is `SANE`. Repeat the run under load (a build); the average should rise.
 - **Battery.** `ioreg -rn AppleSmartBattery | grep -E '"(DesignCapacity|NominalChargeCapacity|CycleCount)" ='`. Health is `nominal*100/design`, rounded down, and matches the `Battery ·` line.
-- **Alerts.** The real hardware is healthy, so the alert paths can't be reached here. They're covered by stubs in `tests/prodwatch.bats` (`flags a failing SMART status`, `flags a disk over 90% full`, `flags battery health below 80%`). Report them as test-covered, not live-verified.
+- **Alerts.** The real hardware is healthy, so the alert paths can't be reached here. They're covered by stubs in `tests/prodwatch.bats` (`flags a failing SMART status`, `flags a disk over 90% full`, `flags battery health below 80%`, `flags a battery permanent failure`). Report them as test-covered, not live-verified.
 
 ## Gotchas
 
