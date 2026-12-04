@@ -11,7 +11,7 @@ This directory is the maintained source for verifying what `bin/prune-worktrees`
 
 ## Driving conventions
 
-- Every invocation goes through `$V run $RUN <label> -- <flags>`, which supplies the sandbox root as the positional `root`.
+- Every invocation goes through `$V run $RUN <label> -- <flags>`, which supplies the sandbox root as the positional `root`. The few recipes that need a direct call say so and start with `eval "$($V env $RUN)"`.
 - Assert on the STATUS and BRANCH columns and the exact REASON text, not column offsets. The table width depends on content.
 - The summary line goes to **stderr**. Rows go to stdout.
 - A mutating recipe (`--remove`) uses up the fixture. Start a new run-id for the next independent mutating scenario.
@@ -35,3 +35,4 @@ Each feature file has an H1, a one-paragraph description, and then exactly four 
 - [Remove dead worktrees](./remove.md): `--remove`, the dirty skip, `--force`, and `--delete-branches`.
 - [Fetch and remote selection](./fetch.md): `fetch --prune` turning ACTIVE into GONE, `--no-fetch`, `--remote`, and fetch warnings.
 - [Repo discovery](./discovery.md): the root argument, skipped dirs, nested repos, and `--jobs`.
+- [Report output](./output.md): row colors (`--color`, `NO_COLOR`) and the stderr progress bar (`--no-progress`).

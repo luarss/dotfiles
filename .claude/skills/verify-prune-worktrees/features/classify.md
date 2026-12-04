@@ -19,7 +19,7 @@ Running `prune-worktrees` without `--remove` prints a table of linked worktrees 
 
 ## How to get to it (user POV)
 
-- `prune-worktrees`, which scans the current directory. **Not used in verification.**
+- `prune-worktrees`, which scans the current directory. **Only ever driven from inside the sandbox root** (see `discovery.md`).
 - `prune-worktrees <root>`
 - `prune-worktrees <root> --all`
 
@@ -50,4 +50,4 @@ Preconditions:
 - MISSING detection relies on git's `prunable` flag or a missing dir. A worktree whose dir exists but is broken in some other way is not MISSING.
 - `wt/missing` has DIRTY blank because the dirty check is skipped when the dir is gone.
 - LOCKED is checked before merge state, so a locked merged worktree is never dead.
-- Use `--no-fetch` in this recipe. With fetch, `feat-gone` becomes GONE and the dead count is 5 (see `fetch.md`).
+- Use `--no-fetch` in this recipe. With fetch, `feat-gone` becomes GONE and the dead count is 6 (see `fetch.md`).

@@ -20,10 +20,13 @@ $V fixture  $RUN                      # build sandbox
 $V doctor   $RUN                      # read-only health check
 $V run      $RUN <label> -- <flags>   # run the CLI on the sandbox root, capture evidence
 $V paths    $RUN                      # print sandbox/root/evidence paths
+$V env      $RUN                      # print the sandbox exports for a direct invocation
 $V cleanup  $RUN                      # delete the sandbox, keep evidence
 ```
 
 The helper exports `GIT_CONFIG_GLOBAL=<sandbox>/gitconfig` and `GIT_CONFIG_NOSYSTEM=1`. That gives a fixed identity, `init.defaultBranch=main`, and no gpg signing, and it keeps the user's global hooks and config out of the run. It also exports `PRUNE_WORKTREES_GH=<sandbox>/bin/gh`, a stub that answers `gh pr list --head <branch>` from `<sandbox>/gh-prs/<branch>.json` and logs every call, so no run ever reaches GitHub. Set `PRUNE_WORKTREES_BIN=~/.local/bin/prune-worktrees` to exercise the installed symlink instead of the repo file.
+
+A few recipes cannot go through `run`, because it always passes the sandbox root and never has a terminal: a subdirectory root, a broken `gh`, and the progress bar. For those, `eval "$($V env $RUN)"` exports the same isolation (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`, `GIT_TERMINAL_PROMPT`, `PRUNE_WORKTREES_GH`) plus `PRUNE_WORKTREES_BIN`, `SANDBOX`, `ROOT`, and `EVIDENCE`, and then you call `"$PRUNE_WORKTREES_BIN"` yourself on a path under `$ROOT`. It refuses without the fixture marker. Never call the binary directly without it.
 
 ## Launch
 
@@ -76,8 +79,8 @@ This runs `prune-worktrees <sandbox-root> <flags>`. Labels must be unique per ru
 Each `run` writes the following to `~/.cache/verify-prune-worktrees/<run-id>/<label>/` (override with `VERIFY_PRUNE_EVIDENCE_DIR`):
 
 - `command.txt`: the exact argv
-- `stdout.txt`: the table (STATUS, DIRTY, BRANCH, PATH, REASON)
-- `stderr.txt`: warnings plus the summary line (`N repos, M linked worktrees, K dead: R to remove, … — dry run`)
+- `stdout.txt`: the table (STATUS, DIRTY, BRANCH, PATH, REASON), uncolored unless you pass `--color always`
+- `stderr.txt`: warnings plus the summary line (`N repos, M linked worktrees, K dead: R to remove, … — dry run`). No progress bar: `run` is not a terminal (see `features/output.md`)
 - `exit-code.txt`
 - `gh-calls.txt`: every call the CLI made to the `gh` stub
 - `state-before.txt` / `state-after.txt`: `git worktree list --porcelain` and `git branch -a -vv` for every fixture repo, the remote's branches, and `ls wt/`
