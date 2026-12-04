@@ -16,6 +16,7 @@ usage: verify.sh <command> <run-id> [args]
   doctor  <run-id>                  read-only health check of the sandbox
   run     <run-id> <label> [-- args] run prune-worktrees on the sandbox root, capture evidence
   paths   <run-id>                  print sandbox and evidence paths
+  env     <run-id>                  print the sandbox exports for a direct invocation (eval them)
   cleanup <run-id>                  delete the sandbox (evidence is kept)
 EOF
   exit 2
@@ -227,6 +228,18 @@ run_tool() {
   echo "exit=$exit_code  evidence=$dir"
 }
 
+print_env() {
+  require_fixture
+  printf 'export GIT_CONFIG_GLOBAL=%q\n' "$GIT_CONFIG_GLOBAL"
+  printf 'export GIT_CONFIG_NOSYSTEM=1\n'
+  printf 'export GIT_TERMINAL_PROMPT=0\n'
+  printf 'export PRUNE_WORKTREES_GH=%q\n' "$PRUNE_WORKTREES_GH"
+  printf 'export PRUNE_WORKTREES_BIN=%q\n' "$PRUNE_BIN"
+  printf 'export SANDBOX=%q\n' "$SANDBOX"
+  printf 'export ROOT=%q\n' "$ROOT"
+  printf 'export EVIDENCE=%q\n' "$EVIDENCE"
+}
+
 doctor() {
   local failures=0
   check() {
@@ -283,6 +296,7 @@ case "$COMMAND" in
   doctor) doctor ;;
   run) run_tool "$@" ;;
   paths) printf 'sandbox=%s\nroot=%s\nevidence=%s\n' "$SANDBOX" "$ROOT" "$EVIDENCE" ;;
+  env) print_env ;;
   cleanup) cleanup ;;
   *) usage ;;
 esac

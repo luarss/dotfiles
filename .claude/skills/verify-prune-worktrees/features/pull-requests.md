@@ -24,6 +24,7 @@ Preconditions:
 
 - **Merged into a non-default base.** Run `$V run $RUN pr -- --no-fetch --all`. `feat-pr-merged` is MERGED `PR #101 merged into release`. `feat-pr-ahead` is ACTIVE `PR #102 merged into release, local commits after it`. `gh-calls.txt` has exactly 5 lines, all from `root/app`: `feat-active`, `feat-gone`, `feat-local`, `feat-pr-ahead`, `feat-pr-merged` (order varies). `state.diff` is empty.
 - **Skip GitHub.** Run `$V run $RUN pr-nogh -- --no-fetch --all --no-gh`. Both `feat-pr-merged` and `feat-pr-ahead` are ACTIVE `upstream exists, unmerged`. `gh-calls.txt` is empty. stderr says `4 dead`.
+- **GitHub unavailable.** Run `eval "$($V env $RUN)"`, then call the binary directly three times with `"$ROOT" --no-fetch --all`, each with a different `PRUNE_WORKTREES_GH`: a path that does not exist, an executable script that does `exit 1`, and an executable script that prints `not-json`. Put the two scripts in `$SANDBOX/bin`. Every time, both `feat-pr-merged` and `feat-pr-ahead` are ACTIVE `upstream exists, unmerged`, there is no error on stderr, and the exit is `0`: the same rows as `--no-gh`.
 - **Removal.** Covered by `remove.md`: `feat-pr-merged` is `removed; branch deleted`, and `wt/pr-ahead` survives.
 
 ## Gotchas
