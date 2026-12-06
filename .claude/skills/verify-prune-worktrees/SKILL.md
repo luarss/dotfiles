@@ -1,6 +1,6 @@
 ---
 name: verify-prune-worktrees
-description: Drive the real `bin/prune-worktrees` CLI (dotfiles repo) against a disposable git fixture to prove how it classifies worktrees (MERGED/SQUASHED/GONE/MISSING/ACTIVE/NO_COMMITS/LOCKED/UNKNOWN), removes them, fetches, and finds repos. Use this after changing bin/prune-worktrees or when asked to confirm its behavior. Never point it at ~/work.
+description: Drive the real `bin/prune-worktrees` CLI (dotfiles repo) against a disposable git fixture to prove how it classifies worktrees (MERGED/SQUASHED/GONE/MISSING/PUSHED/ACTIVE/NO_COMMITS/LOCKED/UNKNOWN), flags stale ones, removes them, fetches, and finds repos. Use this after changing bin/prune-worktrees or when asked to confirm its behavior. Never point it at ~/work.
 ---
 
 # Verify prune-worktrees
@@ -46,8 +46,9 @@ You are ready when it prints `fixture ready: <root>` and exits 0. The sandbox li
 | `wt/gone` | app, pushed, then branch deleted in the bare remote | ACTIVE with `--no-fetch`, GONE after fetch |
 | `wt/missing` | app, directory `rm -rf`'d | MISSING |
 | `wt/active` | app, pushed, unmerged | ACTIVE "upstream exists" |
-| `wt/local` | app, never pushed, unmerged | ACTIVE "local-only" |
+| `wt/local` | app, never pushed, unmerged, last commit 100 days ago | ACTIVE "local-only", stale with `--stale 30` |
 | `wt/detached` | app, detached at an unmerged commit | ACTIVE "detached HEAD" |
+| `wt/detached-pushed` | app, detached at the tip of `feat-active` (on `origin/feat-active`) | PUSHED |
 | `wt/empty` | app, `feat-empty` at an old main commit, never pushed | NO_COMMITS |
 | `wt/pr-merged` | app, pushed, merged into `release` (not main), stub PR #101 at its tip | MERGED "PR #101 merged into release" |
 | `wt/pr-ahead` | app, like pr-merged (PR #102), plus one local commit after the PR head | ACTIVE "local commits after it" |

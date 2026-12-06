@@ -22,7 +22,7 @@ Preconditions:
 
 - A fresh fixture with `node_modules/skipped`, `nested/lib/inner/shadowed`, and `noremote` present, each with a linked worktree under `wt/`.
 
-- **Repo count.** Run `$V run $RUN discover -- --no-fetch --all`. stderr says `3 repos, 13 linked worktrees` (the repos are app, nested/lib, and noremote). No row has BRANCH `feat-skipped` or `feat-shadowed`, even though `wt/skipped` and `wt/shadowed` exist (check `state-before.txt`).
+- **Repo count.** Run `$V run $RUN discover -- --no-fetch --all`. stderr says `3 repos, 14 linked worktrees` (the repos are app, nested/lib, and noremote). No row has BRANCH `feat-skipped` or `feat-shadowed`, even though `wt/skipped` and `wt/shadowed` exist (check `state-before.txt`).
 - **Serial run.** Run `$V run $RUN discover-serial -- --no-fetch --all --jobs 1`. `stdout.txt` is byte-identical to `discover/stdout.txt` (`diff` them).
 - **Subdirectory root.** `$V run` always passes the sandbox root, so call the binary directly with the sandbox env exported: `eval "$($V env $RUN)"`, then `"$PRUNE_WORKTREES_BIN" "$ROOT/noremote" --no-fetch --all`. You get one row, `feat-noremote` with PATH `../wt/noremote` (the worktree sits outside the scanned root), and `1 repos, 1 linked worktrees, 0 dead`. Save its stdout and stderr under `$EVIDENCE` by hand.
 - **Current directory.** With the same exports, run `(cd "${ROOT:?}" && "$PRUNE_WORKTREES_BIN" --no-fetch)`. The rows and summary match `classify.md`'s dead-only report. Only ever do this from inside `$ROOT`; the `:?` aborts if the exports are missing.

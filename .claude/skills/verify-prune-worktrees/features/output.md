@@ -27,7 +27,7 @@ Preconditions:
 - **Forced color.** Run `$V run $RUN color -- --no-fetch --all --color always`. In `stdout.txt` (`cat -v`), the header line starts with `^[[1m`, `feat-merged`, `feat-missing`, `feat-pr-merged`, and `feat-squashed` start with `^[[32m`, `feat-dirty-merged` starts with `^[[33m`, and every ACTIVE, NO_COMMITS, LOCKED, and UNKNOWN row starts with `^[[2m`. Every line ends with `^[[0m`. `stderr.txt` has no escape codes.
 - **Force turns yellow green.** Run `$V run $RUN color-force -- --no-fetch --color always --force`. `feat-dirty-merged` now starts with `^[[32m`.
 - **No color when captured.** Any other `run` in this map has no `^[[` in `stdout.txt`.
-- **Terminal.** Run `script -q "$EVIDENCE/manual/tty.typescript" "$PRUNE_WORKTREES_BIN" "$ROOT" --no-fetch --all`. The typescript has `Scanning repos [------------------------------] 0/3` through `3/3`, then `Classifying worktrees [...] 0/13` through `13/13`, each redraw prefixed with `^M^[[K`, and then the table with the same color codes as the forced-color step.
+- **Terminal.** Run `script -q "$EVIDENCE/manual/tty.typescript" "$PRUNE_WORKTREES_BIN" "$ROOT" --no-fetch --all`. The typescript has `Scanning repos [------------------------------] 0/3` through `3/3`, then `Classifying worktrees [...] 0/14` through `14/14`, each redraw prefixed with `^M^[[K`, and then the table with the same color codes as the forced-color step.
 - **Terminal, plain.** Run the same under `script` with `--color never --no-progress`, and again with `NO_COLOR=1` in the environment and `--no-progress`. Neither typescript has `^[[` codes or a `Scanning repos` line.
 
 ## Gotchas
