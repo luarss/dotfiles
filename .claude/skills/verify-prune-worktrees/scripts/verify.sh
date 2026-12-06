@@ -127,7 +127,11 @@ EOF
   git -C "$app" switch -q feat-pr-ahead
   commit "$app" "pr-ahead work after merge"
   git -C "$app" switch -q -c feat-local main
-  commit "$app" "local-only work"
+  local hundred_days_ago
+  hundred_days_ago="@$(( $(date +%s) - 100 * 86400 )) +0000"
+  echo "local-only work" >> "$app/local-only.txt"
+  git -C "$app" add local-only.txt
+  GIT_AUTHOR_DATE="$hundred_days_ago" GIT_COMMITTER_DATE="$hundred_days_ago" git -C "$app" commit -q -m "local-only work"
   git -C "$app" switch -q -c feat-detached main
   commit "$app" "detached work"
   local detached_sha
@@ -150,6 +154,7 @@ EOF
     git -C "$app" worktree add -q "$ROOT/wt/$name" "feat-$name"
   done
   git -C "$app" worktree add -q --detach "$ROOT/wt/detached" "$detached_sha"
+  git -C "$app" worktree add -q --detach "$ROOT/wt/detached-pushed" feat-active
   git -C "$app" worktree lock "$ROOT/wt/locked"
   echo scratch > "$ROOT/wt/dirty-merged/untracked.txt"
   rm -rf "$ROOT/wt/missing"

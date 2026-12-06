@@ -6,11 +6,12 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "__pycache__", ".terraform", "dist", "build", ".next"}
-DEAD_STATUSES = {"MISSING", "MERGED", "SQUASHED", "GONE"}
+DEAD_STATUSES = {"MISSING", "MERGED", "SQUASHED", "GONE", "PUSHED"}
 MERGED_STATUSES = {"MERGED", "SQUASHED"}
 
 
@@ -39,6 +40,8 @@ class Worktree:
     status: str = ""
     reason: str = ""
     dirty: bool = False
+    age_days: int = 0
+    stale: bool = False
     actions: list = field(default_factory=list)
 
 
@@ -176,6 +179,21 @@ def merged_pull_requests(repo, branch):
         return []
 
 
+def remote_branch_containing(repo, commit, remote):
+    output = git(
+        repo, "for-each-ref", "--contains", commit, "--format=%(refname:short)", f"refs/remotes/{remote}/"
+    ).stdout
+    branches = [line for line in output.splitlines() if line and line != f"{remote}/HEAD" and line != remote]
+    return branches[0] if branches else None
+
+
+def last_commit_age_days(repo, commit):
+    timestamp = git(repo, "log", "-1", "--format=%ct", commit).stdout.strip()
+    if not timestamp:
+        return 0
+    return int((time.time() - int(timestamp)) // 86400)
+
+
 def classify_by_pull_request(worktree):
     pull_requests = merged_pull_requests(worktree.repo, worktree.branch)
     for pull_request in pull_requests:
@@ -206,12 +224,19 @@ def is_dirty(path):
     return bool(git(path, "status", "--porcelain", "--untracked-files=normal").stdout.strip())
 
 
-def classify(worktree, target_ref, check_pull_requests):
-    repo = worktree.repo
+def classify(worktree, target_ref, remote, check_pull_requests, stale_days):
     if worktree.prunable or not os.path.isdir(worktree.path):
         worktree.status, worktree.reason = "MISSING", "worktree directory no longer exists"
         return
     worktree.dirty = is_dirty(worktree.path)
+    worktree.age_days = last_commit_age_days(worktree.repo, worktree.branch or worktree.head)
+    classify_state(worktree, target_ref, remote, check_pull_requests)
+    if stale_days is not None and worktree.status not in DEAD_STATUSES and worktree.age_days >= stale_days:
+        worktree.stale = True
+
+
+def classify_state(worktree, target_ref, remote, check_pull_requests):
+    repo = worktree.repo
     if worktree.locked:
         worktree.status, worktree.reason = "LOCKED", "worktree is locked"
         return
@@ -234,11 +259,19 @@ def classify(worktree, target_ref, check_pull_requests):
     elif upstream_gone:
         worktree.status, worktree.reason = "GONE", f"upstream {upstream.removeprefix('refs/remotes/')} deleted, unmerged commits"
     elif not worktree.branch:
-        worktree.status, worktree.reason = "ACTIVE", "detached HEAD with unmerged commits"
+        classify_detached(worktree, remote)
     elif not upstream:
         worktree.status, worktree.reason = "ACTIVE", "local-only branch with unmerged commits"
     else:
         worktree.status, worktree.reason = "ACTIVE", "upstream exists, unmerged"
+
+
+def classify_detached(worktree, remote):
+    pushed_to = remote_branch_containing(worktree.repo, worktree.head, remote)
+    if pushed_to:
+        worktree.status, worktree.reason = "PUSHED", f"detached HEAD, commit is on {pushed_to}"
+    else:
+        worktree.status, worktree.reason = "ACTIVE", "detached HEAD with unmerged commits"
 
 
 def prepare_repo(repo, remote, fetch):
@@ -288,6 +321,7 @@ def remove(worktree, delete_branch):
 GREEN = "\033[32m"
 YELLOW = "\033[33m"
 RED = "\033[31m"
+MAGENTA = "\033[35m"
 DIM = "\033[2m"
 BOLD = "\033[1m"
 RESET = "\033[0m"
@@ -296,6 +330,8 @@ RESET = "\033[0m"
 def row_color(worktree, force):
     if any("failed" in action for action in worktree.actions):
         return RED
+    if worktree.stale:
+        return MAGENTA
     if worktree.status not in DEAD_STATUSES:
         return DIM
     if not is_removable(worktree, force):
@@ -307,6 +343,10 @@ def colorize(text, color, enabled):
     return f"{color}{text}{RESET}" if enabled and color else text
 
 
+def stale_note(worktree):
+    return [f"stale: last commit {worktree.age_days} days ago"] if worktree.stale else []
+
+
 def print_table(worktrees, root, force, use_color):
     headers = ("STATUS", "DIRTY", "BRANCH", "PATH", "REASON")
     rows = [
@@ -315,7 +355,7 @@ def print_table(worktrees, root, force, use_color):
             "yes" if w.dirty else "",
             w.branch or f"({w.head[:7]})",
             os.path.relpath(w.path, root),
-            "; ".join([w.reason, *w.actions]),
+            "; ".join([w.reason, *stale_note(w), *w.actions]),
         )
         for w in worktrees
     ]
@@ -326,7 +366,7 @@ def print_table(worktrees, root, force, use_color):
         print(colorize(line, color, use_color))
 
 
-def summarize(dead, args):
+def summarize(dead, stale, args):
     removable = [w for w in dead if is_removable(w, args.force)]
     skipped_dirty = len(dead) - len(removable)
     if args.remove:
@@ -342,6 +382,8 @@ def summarize(dead, args):
     if skipped_dirty:
         parts.append(f"{skipped_dirty} skipped (dirty, use --force)")
     summary = f"{len(dead)} dead: " + ", ".join(parts)
+    if stale:
+        summary += f"; {len(stale)} stale (no commits in {args.stale}+ days, review by hand)"
     return summary if args.remove else summary + " — dry run, pass --remove to delete"
 
 
@@ -352,6 +394,7 @@ def parse_args():
     parser.add_argument("--no-fetch", action="store_true", help="skip git fetch --prune")
     parser.add_argument("--no-gh", action="store_true", help="skip checking GitHub for merged pull requests")
     parser.add_argument("--all", action="store_true", help="also list ACTIVE / NO_COMMITS / LOCKED worktrees")
+    parser.add_argument("--stale", type=int, metavar="DAYS", help="also list live worktrees whose last commit is at least DAYS old (never removed)")
     parser.add_argument("--remove", action="store_true", help="remove dead worktrees (default is dry run)")
     branch_policy = parser.add_mutually_exclusive_group()
     branch_policy.add_argument("--keep-branches", action="store_true", help="with --remove, keep local branches of MERGED / SQUASHED worktrees")
@@ -382,7 +425,7 @@ def main():
             jobs.extend((worktree, target_ref) for worktree in repo_worktrees)
             for warning in warnings:
                 print(f"warning: {warning}", file=sys.stderr)
-        run_with_progress(pool, lambda job: classify(*job, not args.no_gh), jobs, "Classifying worktrees", show_progress)
+        run_with_progress(pool, lambda job: classify(*job, args.remote, not args.no_gh, args.stale), jobs, "Classifying worktrees", show_progress)
 
     worktrees = sorted((worktree for worktree, _ in jobs), key=lambda w: (w.repo, w.path))
 
@@ -397,14 +440,15 @@ def main():
             progress.advance()
         progress.finish()
 
-    shown = worktrees if args.all else dead
+    stale = [w for w in worktrees if w.stale]
+    shown = worktrees if args.all else [w for w in worktrees if w.status in DEAD_STATUSES or w.stale]
     if args.color == "auto":
         use_color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
     else:
         use_color = args.color == "always"
     if shown:
         print_table(shown, root, args.force, use_color)
-    print(f"\n{len(repos)} repos, {len(worktrees)} linked worktrees, {summarize(dead, args)}", file=sys.stderr)
+    print(f"\n{len(repos)} repos, {len(worktrees)} linked worktrees, {summarize(dead, stale, args)}", file=sys.stderr)
 
 
 if __name__ == "__main__":

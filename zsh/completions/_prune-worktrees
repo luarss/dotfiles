@@ -6,6 +6,7 @@ _arguments -s -S \
   '--no-fetch[skip git fetch --prune]' \
   '--no-gh[skip checking GitHub for merged pull requests]' \
   '--all[also list ACTIVE / NO_COMMITS / LOCKED worktrees]' \
+  '--stale=[also list live worktrees whose last commit is at least DAYS old]:days:' \
   '--remove[remove dead worktrees (default is dry run)]' \
   '(--delete-branches)--keep-branches[with --remove, keep local branches of MERGED / SQUASHED worktrees]' \
   '(--keep-branches)--delete-branches[with --remove, also delete local branches of GONE / MISSING worktrees]' \
