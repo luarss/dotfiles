@@ -77,7 +77,9 @@
     ],
     "agy_files": [
       "/tmp/ts-pending.json",
-      "/private/tmp/ts-pending.json"
+      "/private/tmp/ts-pending.json",
+      "~/.gitconfig-projects",
+      "~/.config/gh"
     ],
     "agy_write_files": [
       "/tmp/ts-decisions.json",
