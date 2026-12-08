@@ -14,7 +14,6 @@ Run once per user request:
 
 ## Rules
 - One lookup per request. No polling, loops, scheduled runs, bulk stop sweeps or saved history.
-- This is an unofficial use of the uNivUS guest feed, and NUS permission has not been confirmed. Say so the first time in a conversation. If NUS has refused, do not run it.
 - Needs `inetapps.nus.edu.sg` in the allowed network domains. If the connection is refused, say so; do not route around it.
 
 ## Answer
