@@ -56,15 +56,22 @@ report_milestone() {
   fi
 }
 
+ignored_checks='^coderabbit$'
+
 checks_state() {
-  local output status=0
-  output=$(gh pr checks "$number" 2>&1) || status=$?
-  if [ "$status" -eq 0 ] || [[ "$output" == *"no checks reported"* ]]; then
+  local buckets status=0
+  buckets=$(gh pr checks "$number" --json name,bucket \
+    -q ".[] | select(.name | ascii_downcase | test(\"$ignored_checks\") | not) | .bucket" 2>&1) || status=$?
+  if [[ "$buckets" == *"no checks reported"* ]]; then
     checks=pass
-  elif [ "$status" -eq 8 ]; then
+  elif [ "$status" -ne 0 ]; then
+    checks=fail
+  elif grep -Eqx 'fail|cancel' <<<"$buckets"; then
+    checks=fail
+  elif grep -qx 'pending' <<<"$buckets"; then
     checks=pending
   else
-    checks=fail
+    checks=pass
   fi
 }
 
@@ -205,8 +212,18 @@ report_wiki() {
   fi
 }
 
+require_default_base() {
+  local default_branch
+  default_branch=$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name) \
+    || die "PR #$number: could not read the default branch"
+  if [ "$base" != "$default_branch" ] && [ "${MERGE_PR_ALLOW_BASE:-}" != "$base" ]; then
+    die "PR #$number targets $base, not the default branch $default_branch (MERGE_PR_ALLOW_BASE=$base to override)"
+  fi
+}
+
 merge_pr() {
   fetch_pr "$1"
+  require_default_base
   wait_for_mergeable
   wait_for_checks
   locate_worktrees
