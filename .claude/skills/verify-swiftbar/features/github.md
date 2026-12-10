@@ -1,11 +1,12 @@
 # GitHub activity
 
-The first title line shows `<> <contributions> · PR <prs opened today>`, where the contribution count matches today's square on the GitHub profile graph, private repos included. The dropdown repeats this as `GitHub today · N contributions · M PRs` and adds `Issues today · ↑opened · ↓closed` (issues you authored or are assigned to). The second title line `🐛 ↑a/↓b` shows the same issue counts.
+The first title line shows `<> <contributions> · PR ↑<prs opened today>/✓<prs merged today>`, where the contribution count matches today's square on the GitHub profile graph, private repos included. The dropdown shows `GitHub today · N contributions`, then `PRs today · ↑opened · ✓merged · ✗closed` (PRs you authored; `✗` is closed without merging) with one linked `✓ repo#n title` row per merged PR (up to 20), and adds `Issues today · ↑opened · ↓closed` (issues you authored or are assigned to). The second title line `🐛 ↑a/↓b` shows the same issue counts.
 
 ## Sub-features
 
 - `gh-contributions`: the title count equals today's contribution-calendar total.
-- `gh-prs`: `PR M` equals the PRs you opened since local midnight.
+- `gh-prs`: `PR ↑M` equals the PRs you opened since local midnight.
+- `gh-prs-merged`: `✓` equals your PRs merged since local midnight; `✗` equals your PRs closed unmerged since then. Both ride the same GraphQL request (no extra API call).
 - `gh-issues`: opened and closed counts are the author ∪ assignee union, with duplicates removed.
 - `gh-fallback`: with no GitHub data, the title shows the local commit total and drops `· PR`.
 - `gh-cache`: a cache younger than `PRODWATCH_GH_TTL` is reused, with no API call.
@@ -14,7 +15,7 @@ The first title line shows `<> <contributions> · PR <prs opened today>`, where 
 ## How to get to it (user POV)
 
 - Menu bar title, first and second rotating lines
-- Dropdown: `GitHub today` and `Issues today`, plus the `github.com/<user>` link
+- Dropdown: `GitHub today`, `PRs today` (plus merged PR rows), and `Issues today`, plus the `github.com/<user>` link
 
 ## Driving it with verify.sh
 
@@ -22,7 +23,8 @@ Preconditions:
 
 - A fresh run-id. `gh auth status` is logged in.
 
-- **Numbers.** Run `$V run $RUN baseline`, then `$V check $RUN baseline`. `contributions`, `prs`, `issues_opened`, and `issues_closed` are `MATCH`. `cache/github-<date>.json` has `contributionDays` with exactly today's date.
+- **Numbers.** Run `$V run $RUN baseline`, then `$V check $RUN baseline`. `contributions`, `prs`, `prs_merged`, `prs_closed`, `issues_opened`, and `issues_closed` are `MATCH`. `cache/github-<date>.json` has `contributionDays` with exactly today's date.
+- **Old cache.** A `github-<date>.json` written before `prsMerged`/`prsClosed` existed renders `✓0`/`✗0`, not an error.
 - **Fallback.** Run `$V run $RUN fallback -- GH_TOKEN=invalid` in a **new** run-id. The `gh` call fails, so no `github-*.json` is written (`cache.diff` has no github line). The title is `<> <work_commits + projects_commits> | …`, with no `· PR`. There is no `GitHub today` line, and `Issues today · ↑0 opened · ↓0 closed`.
 - **Cache reuse.** In the run-id from **Numbers**, run `$V run $RUN reuse` within 300s. `cache.diff` shows no change to `github-*.json`.
 - **TTL expiry.** Run `$V run $RUN refetch -- PRODWATCH_GH_TTL=0`. `cache.diff` shows a new mtime for `github-*.json`.

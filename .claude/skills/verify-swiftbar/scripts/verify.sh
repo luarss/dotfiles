@@ -153,7 +153,9 @@ plugin_values() {
   local out="$1" title
   title="$(head -1 "$out")"
   printf 'contributions\t%s\n' "$(sed -nE 's/^<> ([0-9]+).*/\1/p' <<<"$title")"
-  printf 'prs\t%s\n' "$(sed -nE 's/^<> [0-9]+ · PR ([0-9]+) \|.*/\1/p' <<<"$title")"
+  printf 'prs\t%s\n' "$(sed -nE 's/^<> [0-9]+ · PR ↑([0-9]+)\/✓[0-9]+ \|.*/\1/p' <<<"$title")"
+  printf 'prs_merged\t%s\n' "$(extract "$out" '^PRs today · ↑[0-9]+ opened · ✓([0-9]+) merged .*' '\1')"
+  printf 'prs_closed\t%s\n' "$(extract "$out" '^PRs today · .* ✗([0-9]+) closed \|.*' '\1')"
   printf 'issues_opened\t%s\n' "$(extract "$out" '^Issues today · ↑([0-9]+) opened · ↓[0-9]+ closed \|.*' '\1')"
   printf 'issues_closed\t%s\n' "$(extract "$out" '^Issues today · ↑[0-9]+ opened · ↓([0-9]+) closed \|.*' '\1')"
   printf 'cost_total\t%s\n' "$(extract "$out" '^\$([0-9.]+) · .*' '\1')"
@@ -204,6 +206,8 @@ oracle_values() {
   printf 'contributions\t%s\n' "$(gh api graphql -f query="$calendar_query" -f from="$midnight" -f to="$now" 2> /dev/null \
     | jq -r --arg today "$today" '[.data.viewer.contributionsCollection.contributionCalendar.weeks[].contributionDays[] | select(.date == $today) | .contributionCount] | add // empty')"
   printf 'prs\t%s\n' "$(gh search prs --author=@me --created=">=$midnight" --limit 1000 --json url 2> /dev/null | jq -r 'length')"
+  printf 'prs_merged\t%s\n' "$(gh search prs --author=@me --merged-at=">=$midnight" --limit 1000 --json url 2> /dev/null | jq -r 'length')"
+  printf 'prs_closed\t%s\n' "$(gh search prs --author=@me --state=closed --closed=">=$midnight" --limit 1000 --json url -- -is:merged 2> /dev/null | jq -r 'length')"
   printf 'issues_opened\t%s\n' "$( { gh search issues --author=@me --created=">=$midnight" --limit 1000 --json url 2> /dev/null
       gh search issues --assignee=@me --created=">=$midnight" --limit 1000 --json url 2> /dev/null; } | jq -rs 'add | map(.url) | unique | length')"
   printf 'issues_closed\t%s\n' "$( { gh search issues --author=@me --closed=">=$midnight" --limit 1000 --json url 2> /dev/null

@@ -35,7 +35,7 @@ stub_disk() {
 
 stub_github() {
   local stub_dir="$1" contributions="$2" prs="$3" remaining="$4" reset_at="${5:-2099-01-01T00:00:00Z}"
-  printf '#!/bin/bash\necho call >> "%s/gh.calls"\nprintf '\''%%s\\n'\'' '\''{"data":{"viewer":{"contributionsCollection":{"contributionCalendar":{"weeks":[{"contributionDays":[{"date":"2000-01-01","contributionCount":500},{"date":"%s","contributionCount":%s}]}]}}},"prsOpened":{"issueCount":%s},"authorOpened":{"nodes":[{"url":"o/r#1"},{"url":"o/r#2"}]},"assigneeOpened":{"nodes":[{"url":"o/r#2"},{"url":"o/r#3"}]},"authorClosed":{"nodes":[{"url":"o/r#5"}]},"assigneeClosed":{"nodes":[]},"rateLimit":{"remaining":%s,"resetAt":"%s"}}}'\''\n' \
+  printf '#!/bin/bash\necho call >> "%s/gh.calls"\nprintf '\''%%s\\n'\'' '\''{"data":{"viewer":{"contributionsCollection":{"contributionCalendar":{"weeks":[{"contributionDays":[{"date":"2000-01-01","contributionCount":500},{"date":"%s","contributionCount":%s}]}]}}},"prsOpened":{"issueCount":%s},"prsMerged":{"issueCount":2,"nodes":[{"number":16,"title":"feat: a | b","url":"https://github.com/o/r/pull/16","repository":{"nameWithOwner":"o/r"}},{"number":7,"title":"fix: c","url":"https://github.com/o/s/pull/7","repository":{"nameWithOwner":"o/s"}}]},"prsClosed":{"issueCount":1},"authorOpened":{"nodes":[{"url":"o/r#1"},{"url":"o/r#2"}]},"assigneeOpened":{"nodes":[{"url":"o/r#2"},{"url":"o/r#3"}]},"authorClosed":{"nodes":[{"url":"o/r#5"}]},"assigneeClosed":{"nodes":[]},"rateLimit":{"remaining":%s,"resetAt":"%s"}}}'\''\n' \
     "$TEST_DIR" "$TODAY_DASH" "$contributions" "$prs" "$remaining" "$reset_at" > "$stub_dir/gh"
   chmod +x "$stub_dir/gh"
 }
@@ -254,9 +254,12 @@ EOF
   [ "$status" -eq 0 ]
 
   # Check menubar header (three cycling title lines): commits + issues, cost/tokens, temp/disk
-  [[ "$output" =~ "<> 77 · PR 25 | font=Menlo size=13" ]]
+  [[ "$output" =~ "<> 77 · PR ↑25/✓2 | font=Menlo size=13" ]]
   [[ "$output" =~ "🐛 ↑3/↓1 | font=Menlo size=13" ]]
-  [[ "$output" =~ "GitHub today · 77 contributions · 25 PRs | font=Menlo" ]]
+  [[ "$output" =~ "GitHub today · 77 contributions | font=Menlo" ]]
+  [[ "$output" =~ "PRs today · ↑25 opened · ✓2 merged · ✗1 closed | font=Menlo" ]]
+  [[ "$output" =~ "✓ o/r#16  feat: a   b | font=Menlo size=12 href=https://github.com/o/r/pull/16" ]]
+  [[ "$output" =~ "✓ o/s#7  fix: c | font=Menlo size=12 href=https://github.com/o/s/pull/7" ]]
   [[ "$output" =~ "45°C · 💾 13% free | font=Menlo size=13" ]]
   [[ "$output" =~ "SoC temp · avg 45°C · max 49°C | font=Menlo" ]]
   [[ "$output" =~ "Disk · SMART Verified · 124Gi free (13%) | font=Menlo" ]]
@@ -578,7 +581,7 @@ EOF2
   stub_github "$TEST_DIR/bin" 99 9 4999
   run_prodwatch
   [ "$status" -eq 0 ]
-  [[ "$output" =~ "<> 7 · PR 1 |" ]]
+  [[ "$output" =~ "<> 7 · PR ↑1/✓2 |" ]]
   [ "$(wc -l < "$TEST_DIR/gh.calls")" -eq 1 ]
 }
 
@@ -589,7 +592,7 @@ EOF2
   stub_github "$TEST_DIR/bin" 99 9 4999
   run_prodwatch PRODWATCH_GH_TTL=0
   [ "$status" -eq 0 ]
-  [[ "$output" =~ "<> 99 · PR 9 |" ]]
+  [[ "$output" =~ "<> 99 · PR ↑9/✓2 |" ]]
   [ "$(wc -l < "$TEST_DIR/gh.calls")" -eq 2 ]
 }
 
@@ -600,7 +603,8 @@ EOF2
   chmod +x "$TEST_DIR/bin/gh"
   run_prodwatch PRODWATCH_GH_TTL=0
   [ "$status" -eq 0 ]
-  [[ "$output" =~ "<> 7 · PR 1 |" ]]
+  [[ "$output" =~ "<> 7 · PR ↑1/✓0 |" ]]
+  [[ "$output" =~ "PRs today · ↑1 opened · ✓0 merged · ✗0 closed |" ]]
 }
 
 @test "prodwatch stops calling GitHub while the rate budget is low" {

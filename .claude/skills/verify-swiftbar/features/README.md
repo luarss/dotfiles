@@ -26,7 +26,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 ## Features
 
-- [GitHub activity](./github.md): the `<> N · PR M` title, `GitHub today`, `Issues today`, the local-commit fallback, the cache TTL, and the rate-limit pause.
+- [GitHub activity](./github.md): the `<> N · PR ↑M/✓K` title, `GitHub today`, `PRs today`, `Issues today`, the local-commit fallback, the cache TTL, and the rate-limit pause.
 - [Git commits](./git-commits.md): the `Work today` and `Projects today` sections and their per-repo rows.
 - [AI usage](./usage.md): the `$cost · tokens` title and the Claude and Antigravity lines.
 - [System health](./system-health.md): the temperature and disk title, `SoC temp`, `Disk`, `Battery`, and the warning flags.

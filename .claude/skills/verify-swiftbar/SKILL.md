@@ -55,6 +55,7 @@ $V check $RUN baseline
 |---|---|
 | `contributions` | GraphQL `contributionsCollection(from: midnight, to: now)` for today's date |
 | `prs` | REST search `gh search prs --author=@me --created=>=midnight` |
+| `prs_merged` / `prs_closed` | `gh search prs --author=@me --merged-at=>=midnight`; `--state=closed --closed=>=midnight -- -is:merged` |
 | `issues_opened` / `issues_closed` | `gh search issues`, author ∪ assignee, unique URLs |
 | `cost_total` | `ccusage daily --json` without `--by-agent`, plus `ccusage claude daily --json` for each profile in `PRODWATCH_EXTRA_CLAUDE_DIRS` (set it on the helper if the run overrode it) |
 | `work_*` / `projects_*` | `git log --shortstat` over the same repos and author regex (the plugin uses `--numstat`) |

@@ -202,13 +202,18 @@ GH_TTL="${PRODWATCH_GH_TTL:-300}"
 GH_MIN_REMAINING="${PRODWATCH_GH_MIN_REMAINING:-500}"
 GITHUB_QUERY='
 query($from: DateTime!, $to: DateTime!, $prsOpened: String!, $authorOpened: String!, $assigneeOpened: String!,
-      $authorClosed: String!, $assigneeClosed: String!) {
+      $authorClosed: String!, $assigneeClosed: String!, $prsMerged: String!, $prsClosed: String!) {
   viewer {
     contributionsCollection(from: $from, to: $to) {
       contributionCalendar { weeks { contributionDays { date contributionCount } } }
     }
   }
   prsOpened: search(query: $prsOpened, type: ISSUE) { issueCount }
+  prsMerged: search(query: $prsMerged, type: ISSUE, first: 20) {
+    issueCount
+    nodes { ... on PullRequest { number title url repository { nameWithOwner } } }
+  }
+  prsClosed: search(query: $prsClosed, type: ISSUE) { issueCount }
   authorOpened: search(query: $authorOpened, type: ISSUE, first: 100) { nodes { ... on Issue { url } } }
   assigneeOpened: search(query: $assigneeOpened, type: ISSUE, first: 100) { nodes { ... on Issue { url } } }
   authorClosed: search(query: $authorClosed, type: ISSUE, first: 100) { nodes { ... on Issue { url } } }
@@ -238,6 +243,8 @@ refresh_github_cache() {
   now="${TODAY_DASH}T${NOW_TIME}${tz_iso}"
   out="$(gh api graphql -f query="$GITHUB_QUERY" -f from="$midnight" -f to="$now" \
       -f prsOpened="is:pr author:@me created:>=$midnight" \
+      -f prsMerged="is:pr author:@me is:merged merged:>=$midnight" \
+      -f prsClosed="is:pr author:@me is:unmerged closed:>=$midnight" \
       -f authorOpened="is:issue author:@me created:>=$midnight" \
       -f assigneeOpened="is:issue assignee:@me created:>=$midnight" \
       -f authorClosed="is:issue author:@me closed:>=$midnight" \
@@ -398,18 +405,24 @@ a_cost="${a_cost:-0.00}"; a_htok="${a_htok:-0}"; a_models="${a_models:--}"
 # --- GitHub activity today ---
 [ -n "$GH_PID" ] && wait "$GH_PID" 2>/dev/null
 if [ -s "$GH_CACHE" ]; then
-  IFS=$'\t' read -r gh_contributions gh_prs gh_opened gh_closed < <(jq -r --arg today "$TODAY_DASH" '
+  IFS=$'\t' read -r gh_contributions gh_prs gh_opened gh_closed gh_prs_merged gh_prs_closed < <(jq -r --arg today "$TODAY_DASH" '
     .data
     | [([.viewer.contributionsCollection.contributionCalendar.weeks[].contributionDays[]
          | select(.date == $today) | .contributionCount] | add // 0),
        .prsOpened.issueCount,
        ([.authorOpened, .assigneeOpened] | map(.nodes[].url) | unique | length),
-       ([.authorClosed, .assigneeClosed] | map(.nodes[].url) | unique | length)]
+       ([.authorClosed, .assigneeClosed] | map(.nodes[].url) | unique | length),
+       (.prsMerged.issueCount // 0),
+       (.prsClosed.issueCount // 0)]
     | @tsv' "$GH_CACHE" 2>/dev/null)
+  gh_merged_rows="$(jq -r '
+    .data.prsMerged.nodes // [] | .[]
+    | [.repository.nameWithOwner, .number, (.title | gsub("[|\t\n]"; " ") | .[0:60]), .url]
+    | @tsv' "$GH_CACHE" 2>/dev/null)"
 fi
 gh_opened="${gh_opened:-0}"; gh_closed="${gh_closed:-0}"
 commit_title="${gh_contributions:-$total_commits}"
-[ -n "$gh_prs" ] && commit_title+=" · PR ${gh_prs}"
+[ -n "$gh_prs" ] && commit_title+=" · PR ↑${gh_prs}/✓${gh_prs_merged:-0}"
 
 wait "$TEMP_PID" 2>/dev/null
 IFS=$'\t' read -r soc_avg soc_max < "$TEMP_RAW" 2>/dev/null
@@ -477,7 +490,14 @@ echo "Claude today · \$${c_cost} · ${c_htok} tok | font=Menlo"
 [ "$c_models" != "-" ] && echo "models: ${c_models} | font=Menlo size=12 color=gray"
 echo "Antigravity today · \$${a_cost} · ${a_htok} tok | font=Menlo"
 [ "$a_models" != "-" ] && echo "models: ${a_models} | font=Menlo size=12 color=gray"
-[ -n "$gh_contributions" ] && echo "GitHub today · ${gh_contributions} contributions · ${gh_prs} PRs | font=Menlo"
+if [ -n "$gh_contributions" ]; then
+  echo "GitHub today · ${gh_contributions} contributions | font=Menlo"
+  echo "PRs today · ↑${gh_prs} opened · ✓${gh_prs_merged} merged · ✗${gh_prs_closed} closed | font=Menlo"
+  printf '%s' "$gh_merged_rows" | while IFS=$'\t' read -r repo number title url; do
+    [ -n "$url" ] || continue
+    printf '✓ %s#%s  %s | font=Menlo size=12 href=%s\n' "$repo" "$number" "$title" "$url"
+  done
+fi
 echo "Issues today · ↑${gh_opened} opened · ↓${gh_closed} closed | font=Menlo"
 echo "author or assignee · github.com/$GITHUB_USER | font=Menlo size=12 color=gray href=https://github.com/$GITHUB_USER"
 [ -n "$soc_avg" ] && echo "SoC temp · avg ${soc_avg}°C · max ${soc_max}°C | font=Menlo"
