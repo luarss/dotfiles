@@ -57,8 +57,7 @@ $base
            "ANTHROPIC_BASE_URL": $p.baseUrl,
            "API_TIMEOUT_MS": "3000000",
            "DISABLE_TELEMETRY": "1",
-           "CLAUDE_CODE_ENABLE_TELEMETRY": "0",
-           "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1"
+           "CLAUDE_CODE_ENABLE_TELEMETRY": "0"
          } else {} end)
       + models_env($p.models // null)
     )
