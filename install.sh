@@ -663,6 +663,52 @@ install_finder_defaults() {
   fi
 }
 
+SPOTLIGHT_VOLUME_CONFIG="/System/Volumes/Data/.Spotlight-V100/VolumeConfiguration.plist"
+
+spotlight_indexes() {
+  mdfind -onlyin "$1" -name . 2>/dev/null | grep -q .
+}
+
+add_spotlight_exclusion() {
+  local dir="$1" plistbuddy=/usr/libexec/PlistBuddy
+  sudo -n "$plistbuddy" -c "Print :Exclusions" "$SPOTLIGHT_VOLUME_CONFIG" >/dev/null 2>&1 \
+    || sudo -n "$plistbuddy" -c "Add :Exclusions array" "$SPOTLIGHT_VOLUME_CONFIG" >/dev/null
+  sudo -n "$plistbuddy" -c "Add :Exclusions: string $dir" "$SPOTLIGHT_VOLUME_CONFIG" >/dev/null
+}
+
+install_spotlight_exclusions() {
+  if [ -n "${DOTFILES_SKIP_SPOTLIGHT_EXCLUSIONS:-}" ]; then
+    echo "SKIP  Spotlight exclusions (DOTFILES_SKIP_SPOTLIGHT_EXCLUSIONS)"
+    return
+  fi
+  local dir pending=()
+  for dir in "$HOME/work" "$HOME/projects"; do
+    [ -d "$dir" ] || continue
+    if spotlight_indexes "$dir"; then
+      pending+=("$dir")
+    else
+      echo "OK    Spotlight not indexing $dir"
+    fi
+  done
+  [ ${#pending[@]} -eq 0 ] && return
+  if [ -t 0 ]; then
+    sudo -v || true
+  fi
+  if ! sudo -n true 2>/dev/null; then
+    echo "WARN  Spotlight still indexing ${pending[*]} — add them in System Settings → Spotlight → Search Privacy, or re-run install.sh in a terminal"
+    return
+  fi
+  for dir in "${pending[@]}"; do
+    if add_spotlight_exclusion "$dir"; then
+      echo "SET   Spotlight Search Privacy += $dir"
+    else
+      echo "WARN  Spotlight exclusion failed for $dir (terminal needs Full Disk Access)"
+    fi
+  done
+  sudo -n killall mds 2>/dev/null || true
+  echo "RESTART mds"
+}
+
 install_zsh_plugin() {
   local repo="$1"
   local name="${2:-$(basename "$repo" .git)}"
@@ -909,6 +955,8 @@ if [ "$IS_DARWIN" = 1 ]; then
   install_ghostty_config
 
   install_finder_defaults
+
+  install_spotlight_exclusions
 
   # Antigravity 2.0 (Desktop Electron app / IDE) settings: global permission grants
   install_antigravity_desktop_settings

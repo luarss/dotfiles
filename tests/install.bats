@@ -48,6 +48,7 @@ setup_file() {
     DOTFILES_SKIP_FLI=1
     DOTFILES_SKIP_ZSH_PLUGINS=1
     DOTFILES_SKIP_FINDER_DEFAULTS=1
+    DOTFILES_SKIP_SPOTLIGHT_EXCLUSIONS=1
     DOTFILES_OFFICE_USERS=no-such-office-user
   )
 
@@ -110,9 +111,13 @@ EOF
 EOF
     uname() { echo "Darwin"; }
     hostname() { echo "personal-macbook-pro"; }
+    unset DOTFILES_SKIP_SPOTLIGHT_EXCLUSIONS
+    mkdir -p "$HOME/work" "$HOME/projects"
     defaults() { echo "defaults $*" >> "$HOME/calls.log"; [ "$1" != "read" ]; }
     killall() { echo "killall $*" >> "$HOME/calls.log"; }
-    export -f uname hostname defaults killall
+    mdfind() { echo "$3/indexed-file"; }
+    sudo() { echo "sudo $*" >> "$HOME/calls.log"; }
+    export -f uname hostname defaults killall mdfind sudo
     bash "$INSTALL_SCRIPT" >"$SHARED_FIXTURES_DIR/darwin-personal.out" 2>&1
     echo $? >"$SHARED_FIXTURES_DIR/darwin-personal.status"
   ) </dev/null &
@@ -131,7 +136,11 @@ EOF
       esac
     }
     killall() { echo "killall $*" >> "$HOME/calls.log"; }
-    export -f uname hostname defaults killall
+    unset DOTFILES_SKIP_SPOTLIGHT_EXCLUSIONS
+    mkdir -p "$HOME/work"
+    mdfind() { return 0; }
+    sudo() { echo "sudo $*" >> "$HOME/calls.log"; }
+    export -f uname hostname defaults killall mdfind sudo
     bash "$INSTALL_SCRIPT" >"$SHARED_FIXTURES_DIR/darwin-personal-alt.out" 2>&1
     echo $? >"$SHARED_FIXTURES_DIR/darwin-personal-alt.status"
   ) </dev/null &
@@ -192,6 +201,7 @@ setup() {
   export DOTFILES_SKIP_FLI=1
   export DOTFILES_SKIP_ZSH_PLUGINS=1
   export DOTFILES_SKIP_FINDER_DEFAULTS=1
+  export DOTFILES_SKIP_SPOTLIGHT_EXCLUSIONS=1
   export DOTFILES_OFFICE_USERS="no-such-office-user"
 }
 
@@ -444,6 +454,21 @@ setup() {
   local log="$DARWIN_PERSONAL_ALT_HOME/calls.log"
   ! grep -q "defaults write com.apple.finder" "$log"
   ! grep -q "killall Finder" "$log"
+}
+
+@test "spotlight_exclusions_added_for_indexed_project_dirs" {
+  [ "$(<"$SHARED_FIXTURES_DIR/darwin-personal.status")" -eq 0 ]
+  local log="$DARWIN_PERSONAL_HOME/calls.log"
+  local plist="/System/Volumes/Data/.Spotlight-V100/VolumeConfiguration.plist"
+  grep -qx "sudo -n /usr/libexec/PlistBuddy -c Add :Exclusions: string $DARWIN_PERSONAL_HOME/work $plist" "$log"
+  grep -qx "sudo -n /usr/libexec/PlistBuddy -c Add :Exclusions: string $DARWIN_PERSONAL_HOME/projects $plist" "$log"
+  grep -qx "sudo -n killall mds" "$log"
+}
+
+@test "spotlight_exclusions_untouched_when_dirs_not_indexed" {
+  [ "$(<"$SHARED_FIXTURES_DIR/darwin-personal-alt.status")" -eq 0 ]
+  [[ "$(<"$SHARED_FIXTURES_DIR/darwin-personal-alt.out")" == *"OK    Spotlight not indexing $DARWIN_PERSONAL_ALT_HOME/work"* ]]
+  ! grep -q "^sudo" "$DARWIN_PERSONAL_ALT_HOME/calls.log"
 }
 
 @test "finder_defaults_skipped_on_linux" {
