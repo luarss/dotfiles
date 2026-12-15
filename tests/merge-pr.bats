@@ -56,8 +56,16 @@ case "$1 $2" in
     [ -f "$STUB_CHECKS" ] && read -r checks < "$STUB_CHECKS"
     checks=$((checks + 1))
     echo "$checks" > "$STUB_CHECKS"
-    [ "$checks" -le "$STUB_PENDING_CHECKS" ] && exit 8
-    exit "$STUB_CHECKS_STATUS"
+    if [ "$checks" -le "$STUB_PENDING_CHECKS" ]; then
+      echo pending
+    elif [ "$STUB_CHECKS_STATUS" -ne 0 ]; then
+      echo fail
+    else
+      echo pass
+    fi
+    ;;
+  "repo view")
+    echo "$STUB_DEFAULT_BRANCH"
     ;;
   "pr merge")
     [ "$number" = "$STUB_MERGE_FAILS" ] && exit 1
@@ -103,6 +111,7 @@ setup() {
   export STUB_HEAD_OID="$TEMPLATE_HEAD_OID"
   export STUB_MERGED="$ROOT/merged"
   export STUB_CHECKS_STATUS=0
+  export STUB_DEFAULT_BRANCH=main
   export STUB_MERGEABLE=MERGEABLE
   export STUB_NUMBER=7
   export STUB_SECOND_NUMBER=315
@@ -148,6 +157,22 @@ teardown() { rm -rf "$ROOT"; }
   [ "$status" -eq 1 ]
   [[ "$output" == *"differs from PR head"* ]]
   [ ! -e "$STUB_MERGED" ]
+}
+
+@test "aborts when the PR does not target the default branch" {
+  export STUB_DEFAULT_BRANCH=develop
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"targets main, not the default branch develop"* ]]
+  [ ! -e "$STUB_MERGED" ]
+}
+
+@test "merges a non-default base when MERGE_PR_ALLOW_BASE names it" {
+  export STUB_DEFAULT_BRANCH=develop
+  export MERGE_PR_ALLOW_BASE=main
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STUB_MERGED")" = 7 ]
 }
 
 @test "aborts when checks fail" {

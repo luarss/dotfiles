@@ -493,7 +493,7 @@ echo "Antigravity today · \$${a_cost} · ${a_htok} tok | font=Menlo"
 if [ -n "$gh_contributions" ]; then
   echo "GitHub today · ${gh_contributions} contributions | font=Menlo"
   echo "PRs today · ↑${gh_prs} opened · ✓${gh_prs_merged} merged · ✗${gh_prs_closed} closed | font=Menlo"
-  printf '%s' "$gh_merged_rows" | while IFS=$'\t' read -r repo number title url; do
+  printf '%s\n' "$gh_merged_rows" | while IFS=$'\t' read -r repo number title url; do
     [ -n "$url" ] || continue
     printf '✓ %s#%s  %s | font=Menlo size=12 href=%s\n' "$repo" "$number" "$title" "$url"
   done
