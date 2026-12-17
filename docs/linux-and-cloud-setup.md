@@ -6,7 +6,7 @@
 
 - `~/.zshrc` — a real file containing `source "$DOTFILES/.zshrc"` (not a symlink, for bwrap compatibility)
 - `~/.claude/settings.json` — default profile only
-- `~/.claude` hooks, skills, and commands
+- `~/.claude` hooks, rules, skills, and commands
 
 Skipped (Darwin-only): second/third profiles and the `cl` dispatcher, plugin lock, zsh plugins, npm tools, launchd agents, Antigravity, Ghostty, Finder defaults.
 

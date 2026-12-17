@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository Overview
 
-Personal dotfiles for macOS/zsh. Managed with a simple `install.sh` bootstrap script. **Primarily macOS** — the multi-profile Claude/zsh setup (second/third profiles, the `cl` dispatcher) targets the dev laptop and stays Darwin-only. On Linux (e.g. the bwrap sandbox used by remote/orchestrated sessions) `install.sh` installs a scoped subset instead: `~/.zshrc` (see N-Claude Profile System note below) and the default Claude Code profile (`settings.json`, hooks, skills, commands) — everything else (other profiles, plugin lock) is skipped.
+Personal dotfiles for macOS/zsh. Managed with a simple `install.sh` bootstrap script. **Primarily macOS** — the multi-profile Claude/zsh setup (second/third profiles, the `cl` dispatcher) targets the dev laptop and stays Darwin-only. On Linux (e.g. the bwrap sandbox used by remote/orchestrated sessions) `install.sh` installs a scoped subset instead: `~/.zshrc` (see N-Claude Profile System note below) and the default Claude Code profile (`settings.json`, hooks, rules, skills, commands) — everything else (other profiles, plugin lock) is skipped.
 
 ## Structure
 
@@ -17,6 +17,7 @@ Personal dotfiles for macOS/zsh. Managed with a simple `install.sh` bootstrap sc
 - `gen-settings.jq` — jq program that layers `settings.base.json` + `file-permissions.json` + a provider's env/overrides into a final `settings.json`
 
 - `.claude/`, `.claude-second-profile/`, `.claude-third-profile/`, `.claude-alt-profile/` — Per-profile dirs (`AGENTS.md`, hooks, etc.). Their `settings.json` is **generated**, not committed. Instruction files are `AGENTS.md` (no `CLAUDE.md` — `settings.base.json` sets `instructionFiles: "claude-md-or-agents-md"`, so Claude Code loads `AGENTS.md` directly).
+- `rules/` — Global Claude Code rules, symlinked per file into `~/.claude/rules/` and shared with the alt profile. `pstack-models.md` is the per-role model config written by `/pstack:setup-pstack`
 - `office-mac/` — Standalone setup scripts for the shared office Macs, run manually (not called by `install.sh`). `init.sh` sets `pmset -c sleep 0` and starts the `twingate-connector` docker container for the `nusx` network, pulling its access/refresh tokens from GCP Secret Manager (`nusx-enterprise` project) at run time — no tokens live in the repo. `caffeinate.sh` replaces any running `caffeinate` with a 7-day `caffeinate -dims`, so the Mac and its display stay awake while locked
 
 ## Machine Classes
@@ -58,7 +59,7 @@ cl --list        # list available providers
 
 ### Alternate Subscription Profile (`a-claude`)
 
-`alt` in `providers.json` is a second Anthropic subscription. It sets `extends: "default"`, so `resolve_provider` in `install.sh` deep-merges the default entry under its own fields: same model, hooks, and permissions, with `token: null` (log in with `/login`; credentials and `.claude.json` stay per-dir) and an empty `PostToolUse`, so the Obsidian memory mirror never mixes its memories into the main vault folder. Its `share` list (`skills`, `plugins`, `CLAUDE.md`, `keybindings.json`, `agents`, `output-styles`) is symlinked from `~/.claude` by `link_shared_entries`. `projects/` (auto-memory and transcripts), history, and sessions are not shared, so the main profile's memory stays out of it. The personal-machine sonnet switch also applies to every profile that extends `default`.
+`alt` in `providers.json` is a second Anthropic subscription. It sets `extends: "default"`, so `resolve_provider` in `install.sh` deep-merges the default entry under its own fields: same model, hooks, and permissions, with `token: null` (log in with `/login`; credentials and `.claude.json` stay per-dir) and an empty `PostToolUse`, so the Obsidian memory mirror never mixes its memories into the main vault folder. Its `share` list (`skills`, `rules`, `plugins`, `CLAUDE.md`, `keybindings.json`, `agents`, `output-styles`) is symlinked from `~/.claude` by `link_shared_entries`. `projects/` (auto-memory and transcripts), history, and sessions are not shared, so the main profile's memory stays out of it. The personal-machine sonnet switch also applies to every profile that extends `default`.
 
 ### Adding a New Provider
 
@@ -78,7 +79,7 @@ export XIAOMI_AUTH_TOKEN="..."      # for d-claude / cl mimo
 ./install.sh
 ```
 
-On macOS the script symlinks dotfiles into `$HOME` and generates every profile's `settings.json` and the zsh wrappers from `providers.json`. It symlinks each profile's `AGENTS.md`. On Linux it installs only the default profile's settings/hooks/skills/commands, plus `~/.zshrc`.
+On macOS the script symlinks dotfiles into `$HOME` and generates every profile's `settings.json` and the zsh wrappers from `providers.json`. It symlinks each profile's `AGENTS.md`. On Linux it installs only the default profile's settings/hooks/rules/skills/commands, plus `~/.zshrc`.
 
 `~/.zshrc` itself is installed differently per OS (`setup_zsh_config` in `install.sh`): on macOS it's a plain symlink (edits are live); on Linux it's a real file containing `source "$DOTFILES/.zshrc"`, deliberately **not** a symlink — bwrap (the sandbox this path targets) follows symlinks when precomputing its tmpfs bind-mount points, so a symlink to an unmounted target fails with ENOENT, while a real file only needs bwrap to resolve two concrete paths.
 
