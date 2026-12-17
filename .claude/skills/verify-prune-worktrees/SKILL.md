@@ -1,6 +1,6 @@
 ---
 name: verify-prune-worktrees
-description: Drive the real `bin/prune-worktrees` CLI (dotfiles repo) against a disposable git fixture to prove how it classifies worktrees (MERGED/SQUASHED/GONE/MISSING/PUSHED/ACTIVE/NO_COMMITS/LOCKED/UNKNOWN), flags stale ones, removes them, fetches, and finds repos. Use this after changing bin/prune-worktrees or when asked to confirm its behavior. Never point it at ~/work.
+description: Drive the real `bin/prune-worktrees` CLI (dotfiles repo) against a disposable git fixture to prove how it classifies worktrees (MERGED/SQUASHED/GONE/MISSING/PUSHED/ACTIVE/NO_COMMITS/LOCKED/UNKNOWN), flags stale ones, removes dead and (with `--remove-stale`) stale ones, fetches, and finds repos. Use this after changing bin/prune-worktrees or when asked to confirm its behavior. Never point it at ~/work.
 ---
 
 # Verify prune-worktrees
