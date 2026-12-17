@@ -83,7 +83,7 @@
     "aliases": ["a-claude"],
     "extends": "default",
     "token": null,
-    "share": ["skills", "plugins", "CLAUDE.md", "keybindings.json", "agents", "output-styles"],
+    "share": ["skills", "rules", "plugins", "CLAUDE.md", "keybindings.json", "agents", "output-styles"],
     "overrides": {
       "hooks": { "PostToolUse": [] }
     }

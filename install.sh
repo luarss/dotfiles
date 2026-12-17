@@ -609,6 +609,24 @@ install_hooks() {
   done
 }
 
+install_rules() {
+  local rules_src="$DOTFILES/rules"
+  local rules_dst="$HOME/.claude/rules"
+  [ -d "$rules_src" ] || return 0
+  mkdir -p "$rules_dst"
+  local rule dst
+  for rule in "$rules_src"/*.md; do
+    [ -e "$rule" ] || continue
+    dst="$rules_dst/${rule##*/}"
+    if [ -e "$dst" ] && [ ! -L "$dst" ]; then
+      echo "SKIP  $dst (exists and is not a symlink)"
+      continue
+    fi
+    ln -sf "$rule" "$dst"
+    echo "LINK  $dst -> $rule"
+  done
+}
+
 install_commands() {
   local commands_src="$DOTFILES/commands"
   [ -d "$commands_src" ] || return 0
@@ -906,6 +924,8 @@ install_skills
 
 # Install hooks into ~/.claude/hooks (per-file symlinks, idempotent)
 install_hooks
+
+install_rules
 
 # Install shared slash commands into each profile's commands/ dir
 install_commands

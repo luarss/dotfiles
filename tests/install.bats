@@ -231,6 +231,7 @@ setup() {
   [ -d "$LINUX_HOME/.claude/skills" ]
   [ -d "$LINUX_HOME/.claude/hooks" ]
   [ -L "$LINUX_HOME/.claude/hooks/db-guard.sh" ]
+  [ "$(readlink "$LINUX_HOME/.claude/rules/pstack-models.md")" = "$DOTFILES_ROOT/rules/pstack-models.md" ]
 
   # ...but not the macOS-only extras: other profiles, plugin lock
   [ ! -d "$LINUX_HOME/.claude-second-profile" ]
@@ -604,6 +605,8 @@ setup() {
 
   [ -L "$alt/skills" ]
   [ "$(readlink "$alt/skills")" = "$DARWIN_PERSONAL_HOME/.claude/skills" ]
+  [ "$(readlink "$alt/rules")" = "$DARWIN_PERSONAL_HOME/.claude/rules" ]
+  [ -e "$alt/rules/pstack-models.md" ]
   [ ! -e "$alt/projects" ]
 
   grep -q 'a-claude() { claude_with_profile "$HOME/.claude-alt-profile"' "$DARWIN_PERSONAL_HOME/.claude-profiles.zsh"
