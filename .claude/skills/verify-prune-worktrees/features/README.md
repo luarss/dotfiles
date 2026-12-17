@@ -32,7 +32,7 @@ Each feature file has an H1, a one-paragraph description, and then exactly four 
 
 - [Classify worktrees](./classify.md): the dry-run report, every status, `--all`, the dirty flag, and the summary line.
 - [Merged pull requests](./pull-requests.md): the `gh` lookup that marks a branch MERGED when its PR merged into any base, the local-commits guard, and `--no-gh`.
-- [Remove dead worktrees](./remove.md): `--remove`, the dirty skip, `--force`, and `--delete-branches`.
+- [Remove dead worktrees](./remove.md): `--remove`, the dirty skip, `--force`, `--delete-branches`, and `--remove-stale`.
 - [Fetch and remote selection](./fetch.md): `fetch --prune` turning ACTIVE into GONE, `--no-fetch`, `--remote`, and fetch warnings.
 - [Repo discovery](./discovery.md): the root argument, skipped dirs, nested repos, and `--jobs`.
 - [Report output](./output.md): row colors (`--color`, `NO_COLOR`) and the stderr progress bar (`--no-progress`).

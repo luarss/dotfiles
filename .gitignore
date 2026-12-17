@@ -7,3 +7,5 @@ tools/node_modules/
 .zsh_sessions/
 .swp
 .zcompdump*
+__pycache__/
+*.pyc

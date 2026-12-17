@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "__pycache__", ".terraform", "dist", "build", ".next"}
 DEAD_STATUSES = {"MISSING", "MERGED", "SQUASHED", "GONE", "PUSHED"}
 MERGED_STATUSES = {"MERGED", "SQUASHED"}
+STALE_REMOVABLE_STATUSES = {"ACTIVE", "NO_COMMITS"}
+DEFAULT_STALE_DAYS = 30
 
 
 def resolve_git_binary():
@@ -42,6 +44,7 @@ class Worktree:
     dirty: bool = False
     age_days: int = 0
     stale: bool = False
+    on_remote: bool = False
     actions: list = field(default_factory=list)
 
 
@@ -233,6 +236,14 @@ def classify(worktree, target_ref, remote, check_pull_requests, stale_days):
     classify_state(worktree, target_ref, remote, check_pull_requests)
     if stale_days is not None and worktree.status not in DEAD_STATUSES and worktree.age_days >= stale_days:
         worktree.stale = True
+        worktree.on_remote = is_on_remote(worktree, remote)
+
+
+def is_on_remote(worktree, remote):
+    if worktree.status == "NO_COMMITS":
+        return True
+    commit = worktree.branch or worktree.head
+    return remote_branch_containing(worktree.repo, commit, remote) is not None
 
 
 def classify_state(worktree, target_ref, remote, check_pull_requests):
@@ -292,12 +303,36 @@ def prepare_repo(repo, remote, fetch):
     return worktrees, default_branch_ref(repo, remote), warnings
 
 
-def is_removable(worktree, force):
-    return worktree.status in DEAD_STATUSES and (force or not worktree.dirty)
+def is_stale_candidate(worktree, remove_stale):
+    return remove_stale and worktree.stale and worktree.status in STALE_REMOVABLE_STATUSES
+
+
+def is_removal_candidate(worktree, remove_stale):
+    return worktree.status in DEAD_STATUSES or is_stale_candidate(worktree, remove_stale)
+
+
+def is_removable(worktree, force, remove_stale=False):
+    if worktree.status in DEAD_STATUSES:
+        return force or not worktree.dirty
+    if is_stale_candidate(worktree, remove_stale):
+        if worktree.dirty:
+            return False
+        return worktree.on_remote or (force and bool(worktree.branch))
+    return False
+
+
+def skip_reason(worktree):
+    if worktree.status in DEAD_STATUSES:
+        return "skipped: dirty (use --force)"
+    if worktree.dirty:
+        return "skipped: stale but dirty"
+    if worktree.branch:
+        return "skipped: stale with unpushed commits (use --force)"
+    return "skipped: stale detached HEAD with unpushed commits"
 
 
 def should_delete_branch(worktree, keep_branches, delete_unmerged):
-    if keep_branches or not worktree.branch:
+    if keep_branches or not worktree.branch or worktree.status not in DEAD_STATUSES:
         return False
     return worktree.status in MERGED_STATUSES or delete_unmerged
 
@@ -327,14 +362,12 @@ BOLD = "\033[1m"
 RESET = "\033[0m"
 
 
-def row_color(worktree, force):
+def row_color(worktree, force, remove_stale):
     if any("failed" in action for action in worktree.actions):
         return RED
-    if worktree.stale:
-        return MAGENTA
-    if worktree.status not in DEAD_STATUSES:
-        return DIM
-    if not is_removable(worktree, force):
+    if not is_removal_candidate(worktree, remove_stale):
+        return MAGENTA if worktree.stale else DIM
+    if not is_removable(worktree, force, remove_stale):
         return YELLOW
     return GREEN
 
@@ -344,10 +377,15 @@ def colorize(text, color, enabled):
 
 
 def stale_note(worktree):
-    return [f"stale: last commit {worktree.age_days} days ago"] if worktree.stale else []
+    if not worktree.stale:
+        return []
+    note = f"stale: last commit {worktree.age_days} days ago"
+    if not worktree.on_remote:
+        note += ", not on remote"
+    return [note]
 
 
-def print_table(worktrees, root, force, use_color):
+def print_table(worktrees, root, force, remove_stale, use_color):
     headers = ("STATUS", "DIRTY", "BRANCH", "PATH", "REASON")
     rows = [
         (
@@ -360,15 +398,18 @@ def print_table(worktrees, root, force, use_color):
         for w in worktrees
     ]
     widths = [max(len(str(row[i])) for row in [headers, *rows]) for i in range(len(headers) - 1)]
-    colors = [BOLD, *(row_color(w, force) for w in worktrees)]
+    colors = [BOLD, *(row_color(w, force, remove_stale) for w in worktrees)]
     for row, color in zip([headers, *rows], colors):
         line = "  ".join(str(cell).ljust(width) for cell, width in zip(row, widths)) + "  " + row[-1]
         print(colorize(line, color, use_color))
 
 
 def summarize(dead, stale, args):
-    removable = [w for w in dead if is_removable(w, args.force)]
-    skipped_dirty = len(dead) - len(removable)
+    stale_candidates = [w for w in stale if is_stale_candidate(w, args.remove_stale)]
+    candidates = dead + stale_candidates
+    removable = [w for w in candidates if is_removable(w, args.force, args.remove_stale)]
+    skipped_dirty = sum(1 for w in dead if not is_removable(w, args.force))
+    skipped_stale = sum(1 for w in stale_candidates if not is_removable(w, args.force, args.remove_stale))
     if args.remove:
         removed = sum(1 for w in removable if {"removed", "pruned"} & set(w.actions))
         failed = len(removable) - removed
@@ -381,9 +422,13 @@ def summarize(dead, stale, args):
         parts = [f"{len(removable)} to remove", f"{branches} branches to delete"]
     if skipped_dirty:
         parts.append(f"{skipped_dirty} skipped (dirty, use --force)")
-    summary = f"{len(dead)} dead: " + ", ".join(parts)
-    if stale:
-        summary += f"; {len(stale)} stale (no commits in {args.stale}+ days, review by hand)"
+    if skipped_stale:
+        parts.append(f"{skipped_stale} stale skipped (dirty or unpushed)")
+    heading = f"{len(dead)} dead" + (f" + {len(stale_candidates)} stale" if args.remove_stale else "")
+    summary = f"{heading}: " + ", ".join(parts)
+    review_by_hand = len(stale) - len(stale_candidates)
+    if review_by_hand:
+        summary += f"; {review_by_hand} stale (no commits in {args.stale}+ days, review by hand)"
     return summary if args.remove else summary + " — dry run, pass --remove to delete"
 
 
@@ -394,7 +439,8 @@ def parse_args():
     parser.add_argument("--no-fetch", action="store_true", help="skip git fetch --prune")
     parser.add_argument("--no-gh", action="store_true", help="skip checking GitHub for merged pull requests")
     parser.add_argument("--all", action="store_true", help="also list ACTIVE / NO_COMMITS / LOCKED worktrees")
-    parser.add_argument("--stale", type=int, metavar="DAYS", help="also list live worktrees whose last commit is at least DAYS old (never removed)")
+    parser.add_argument("--stale", type=int, metavar="DAYS", help="also list live worktrees whose last commit is at least DAYS old")
+    parser.add_argument("--remove-stale", action="store_true", help=f"with --remove, also remove clean stale worktrees whose commits are on the remote (--stale defaults to {DEFAULT_STALE_DAYS}; branches are kept)")
     parser.add_argument("--remove", action="store_true", help="remove dead worktrees (default is dry run)")
     branch_policy = parser.add_mutually_exclusive_group()
     branch_policy.add_argument("--keep-branches", action="store_true", help="with --remove, keep local branches of MERGED / SQUASHED worktrees")
@@ -403,7 +449,10 @@ def parse_args():
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--no-progress", action="store_true", help="hide the progress bar")
     parser.add_argument("--color", choices=("auto", "always", "never"), default="auto", help="color table rows by outcome")
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.remove_stale and args.stale is None:
+        args.stale = DEFAULT_STALE_DAYS
+    return args
 
 
 def main():
@@ -430,24 +479,25 @@ def main():
     worktrees = sorted((worktree for worktree, _ in jobs), key=lambda w: (w.repo, w.path))
 
     dead = [w for w in worktrees if w.status in DEAD_STATUSES]
+    stale = [w for w in worktrees if w.stale]
     if args.remove:
-        progress = Progress("Removing worktrees", len(dead), show_progress)
-        for worktree in dead:
-            if is_removable(worktree, args.force):
+        candidates = [w for w in worktrees if is_removal_candidate(w, args.remove_stale)]
+        progress = Progress("Removing worktrees", len(candidates), show_progress)
+        for worktree in candidates:
+            if is_removable(worktree, args.force, args.remove_stale):
                 remove(worktree, should_delete_branch(worktree, args.keep_branches, args.delete_branches))
             else:
-                worktree.actions.append("skipped: dirty (use --force)")
+                worktree.actions.append(skip_reason(worktree))
             progress.advance()
         progress.finish()
 
-    stale = [w for w in worktrees if w.stale]
     shown = worktrees if args.all else [w for w in worktrees if w.status in DEAD_STATUSES or w.stale]
     if args.color == "auto":
         use_color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
     else:
         use_color = args.color == "always"
     if shown:
-        print_table(shown, root, args.force, use_color)
+        print_table(shown, root, args.force, args.remove_stale, use_color)
     print(f"\n{len(repos)} repos, {len(worktrees)} linked worktrees, {summarize(dead, stale, args)}", file=sys.stderr)
 
 
