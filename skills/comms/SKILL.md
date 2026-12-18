@@ -14,7 +14,7 @@ Before drafting, answer four questions about the recipient:
 - What should they not know?
 - What will they infer from what is said, and from what is left out?
 
-Look the recipient up in the people directory, `/Users/shuisongluar/work/notes/NUS-Enterprise/Directory.md`: grep it for their name, nickname or email, and read their row (role, what they own, recent interactions). Treat it as background for crafting the message, not content for it. Roles are as observed in notes, so do not cite one unless the user confirms it. If they are not listed, or the matter is personal, rely on what the user told you and the thread.
+Look the recipient up in the people directory, `~/work/notes/NUS-Enterprise/Directory.md`: grep it for their name, nickname or email, and read their row (role, what they own, recent interactions). Treat it as background for crafting the message, not content for it. Roles are as observed in notes, so do not cite one unless the user confirms it. If they are not listed, or the matter is personal, rely on what the user told you and the thread.
 
 ## 2. Sort the information
 
