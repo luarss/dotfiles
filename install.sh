@@ -1025,7 +1025,9 @@ else
 fi
 
 # Personal laptops use sonnet (lower subscription limits); work machine keeps the manifest model.
-if ! is_work_machine && ! is_office_machine; then
+if [ "$IS_DARWIN" != 1 ]; then
+  echo "SKIP  sonnet switch (non-macOS — keeping the manifest model)"
+elif ! is_work_machine && ! is_office_machine; then
   while IFS= read -r _dir; do
     _settings="$HOME/$_dir/settings.json"
     [ -f "$_settings" ] || continue

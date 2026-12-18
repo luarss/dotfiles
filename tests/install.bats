@@ -239,18 +239,19 @@ setup() {
   [ ! -e "$LINUX_HOME/.claude/plugins/installed_plugins.json" ]
 }
 
-@test "install_default_profile_settings_on_linux_has_hooks_and_sonnet" {
+@test "install_default_profile_settings_on_linux_has_hooks_and_manifest_model" {
   [ "$(<"$SHARED_FIXTURES_DIR/linux.status")" -eq 0 ]
 
-  # Personal (non-work) machine: model forced to sonnet regardless of OS;
+  # Linux (cloud routines): keeps the providers.json model instead of the personal sonnet pin;
   # 4-hook Bash PreToolUse chain + mysql rate limiter + symlink-memory PostToolUse present;
   # deepseek-only UserPromptSubmit guard must NOT be wired into the default profile.
   jq -e '
-    .model == "sonnet"
+    .model == $manifest[0].default.overrides.model
+    and .effortLevel == $manifest[0].default.overrides.effortLevel
     and ([.hooks.PreToolUse[].hooks[].command] | length) == 5
     and .hooks.PostToolUse[0].hooks[0].command == "bash ~/.claude/hooks/symlink-memory.sh"
     and (.hooks | has("UserPromptSubmit") | not)
-  ' "$LINUX_HOME/.claude/settings.json" >/dev/null
+  ' --slurpfile manifest "$DOTFILES_ROOT/providers.json" "$LINUX_HOME/.claude/settings.json" >/dev/null
 }
 
 @test "install_leaves_existing_home_files_untouched_on_linux" {
