@@ -63,5 +63,5 @@ $base
     )
   }
 * (($ARGS.named.user_tmp // "") as $user_tmp
-   | if $user_tmp != "" then { sandbox: { filesystem: { allowWrite: [$user_tmp] } } } else {} end)
+   | if $user_tmp != "" then { sandbox: { filesystem: { allowWrite: (($base.sandbox.filesystem.allowWrite // []) + [$user_tmp]) } } } else {} end)
 * ($p.overrides // {})

@@ -93,7 +93,19 @@
         "api.github.com",
         "registry.npmjs.org",
         "pypi.org",
-        "files.pythonhosted.org"
+        "files.pythonhosted.org",
+        "fonts.googleapis.com",
+        "fonts.gstatic.com"
+      ],
+      "allowLocalBinding": true
+    },
+    "filesystem": {
+      "allowWrite": [
+        "~/Library/pnpm",
+        "~/.npm"
+      ],
+      "denyWrite": [
+        "~/Library/pnpm/bin"
       ]
     },
     "credentials": {
