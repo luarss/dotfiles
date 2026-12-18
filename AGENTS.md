@@ -20,7 +20,7 @@ Personal macOS/zsh dotfiles, installed by `install.sh`. Run the tests with `bats
 
 On Linux (the bwrap sandbox used by remote sessions) `install.sh` installs only `~/.zshrc` and the default profile. There `~/.zshrc` is a real file that sources the repo, not a symlink, because bwrap resolves symlinks when precomputing bind mounts and fails with ENOENT on an unmounted target. `scripts/reset-linux.sh` cleans up what older installers left.
 
-Cloud routines and claude.ai/code sessions pick this config up through `scripts/cloud-setup.sh` in the cloud environment's setup script: with the dotfiles repo attached to the routine, `bash <dotfiles>/scripts/cloud-setup.sh`, otherwise it clones to `~/dotfiles`. It installs `jq` if missing and runs `install.sh`. Linux keeps the `providers.json` model rather than the personal-machine sonnet pin. `.env` tokens and plugins aren't installed there; secrets belong in the environment's variables.
+Cloud routines and claude.ai/code sessions pick this config up through `scripts/cloud-setup.sh` in the cloud environment's setup script: with the dotfiles repo attached to the routine, `bash <dotfiles>/scripts/cloud-setup.sh`, otherwise it clones to `~/dotfiles`. It installs `jq` if missing and runs `install.sh`. Linux keeps the `providers.json` model rather than the personal-machine sonnet pin. `.env` tokens and plugins aren't installed there. Setup steps are in `docs/linux-and-cloud-setup.md`.
 
 The alt profile (`a-claude`) is a second Anthropic subscription that `extends: "default"`, with an empty `PostToolUse` so its memories never mix into the main Obsidian vault. Its `projects/`, history and sessions stay separate on purpose.
 

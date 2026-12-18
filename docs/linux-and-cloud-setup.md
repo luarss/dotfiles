@@ -16,18 +16,20 @@ Skipped (Darwin-only): second/third profiles and the `cl` dispatcher, plugin loc
 
 ## Claude Code cloud environment
 
+Cloud routines and sessions start with an empty `~/.claude`, so this setup is what makes them follow the repo.
+
 In the environment settings, paste into **Setup script**:
 
 ```bash
 #!/bin/bash
-set -u
 DOTFILES="$HOME/dotfiles"
-command -v jq >/dev/null || (apt-get update -qq && apt-get install -y -qq jq)
-if [ ! -d "$DOTFILES" ]; then
-  git clone --depth=1 https://github.com/luarss/dotfiles.git "$DOTFILES"
-fi
-"$DOTFILES/install.sh" || echo "dotfiles install failed; continuing"
+[ -d "$DOTFILES" ] || git clone --depth=1 https://github.com/luarss/dotfiles.git "$DOTFILES"
+bash "$DOTFILES/scripts/cloud-setup.sh" || echo "dotfiles install failed; continuing"
 ```
+
+`scripts/cloud-setup.sh` installs `jq` if missing (with `sudo` when not root) and runs `install.sh`. If the dotfiles repo is attached to the routine instead, point `DOTFILES` at its checkout path.
+
+On Linux the default profile keeps the `providers.json` model (`claude-opus-5-5[1m]`, `medium`); the personal-machine sonnet pin is macOS-only.
 
 **Environment variables** (visible to anyone using the environment — never put secrets here):
 
