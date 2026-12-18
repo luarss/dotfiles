@@ -65,6 +65,17 @@
       "rm -rf:*",
       "rm -fr:*"
     ],
+    "claude_commands": [
+      "git * --hard*",
+      "git checkout -- *",
+      "git checkout .",
+      "git clean *",
+      "git restore *",
+      "git stash drop*",
+      "git stash clear*",
+      "gh pr merge *",
+      "gh api *merge*"
+    ],
     "agy_files": [
       "~/.ssh",
       "~/.env"

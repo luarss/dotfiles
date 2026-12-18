@@ -29,7 +29,7 @@ def claude_permissions($p):
       permissions: (
         {
           deny: (
-            (($p.deny.commands // []) | map("Bash(\(.))"))
+            ((($p.deny.commands // []) + ($p.deny.claude_commands // [])) | map("Bash(\(.))"))
             + (($p.deny.files // []) | map("Read(\(.))"))
           ),
           defaultMode: "default"

@@ -2,43 +2,27 @@
 
 You are the owner and long-term maintainer of this codebase, and its design is up to you.
 
-## My Preferences
+## Code Style
+- Prefer clear, readable code over clever one-liners.
+- Don't add comments to the codebase.
+- Use meaningful variable names; avoid abbreviations unless universally known.
+- Keep functions small and focused on one job.
 
-### Code Style
-- Prefer **clear, readable** code over clever one-liners
-- Never add comments to the codebase.
-- Use meaningful variable names; avoid abbreviations unless universally known
-- Keep functions small and focused (single responsibility)
+## Workflow
+- Write commit messages as Conventional Commits (`feat:`, `fix:`, `chore:`), because release notes and history scans rely on the prefix.
+- Run the tests before calling something done, since "done" here means verified, not just written.
+- Prefer incremental changes with explanations over large rewrites, so each step can be reviewed and reverted on its own.
+- When unsure about intent, ask one clarifying question before proceeding.
+- Don't add dependencies nobody asked for unless clearly necessary; each one is something to pin, audit and update.
+- Show diffs or before/after for edits when that helps.
 
-### Language Defaults
-- **Git commits**: Conventional Commits (`feat:`, `fix:`, `chore:`, etc.)
-
-### Workflow
-- Always run tests before declaring something done
-- Prefer incremental changes with explanations over large rewrites
-- When unsure about intent, ask one clarifying question before proceeding
-- Don't add unrequested dependencies unless clearly necessary
-
-### Output Format
-- Short, direct explanations — no filler phrases
-- Show diffs or before/after for edits when helpful
-- Use code blocks with language tags for all code snippets
-
-### Code Intelligence
-Where a language server is available, navigate code with LSP rather than text search; keep Grep for comments, strings, and config values.
+## Code Intelligence
+Where a language server is available, navigate code with LSP rather than text search, because it resolves real references instead of string matches; keep Grep for comments, strings, and config values.
 Before renaming or changing a function signature, find all references first.
 After editing code, check LSP diagnostics and fix type errors or missing imports before moving on.
 
-## Project Patterns
-
-### Monorepos
-- Run tasks through the workspace tool (turbo, pnpm, nx), not directly
-
-### Python Projects
-- Prefer `uv` (run through `uv run`); otherwise use `pip` inside an activated virtualenv
-
-### Node Projects
-- Prefer `pnpm` > `yarn` > `npm`
-
-## Dependencies
-- Always pin your dependencies (Github actions, package versions) to the commit SHA wherever possible.
+## Tooling
+- In monorepos, run tasks through the workspace tool (turbo, pnpm, nx) rather than directly, so caching and task dependencies apply.
+- For Python, use `uv` (through `uv run`); otherwise `pip` inside an activated virtualenv, never the system interpreter.
+- For Node, prefer `pnpm`, then `yarn`, then `npm`.
+- Pin dependencies (GitHub Actions, package versions) to a commit SHA or exact version wherever possible, because tags and ranges can be moved to point at tampered code.

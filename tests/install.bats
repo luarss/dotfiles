@@ -382,7 +382,9 @@ setup() {
     --argjson agy "$agy_json" \
     --argjson desktop "$desktop_json" '
     # Claude output retains all relative/glob rules and omits agy-only files
-    ($claude.permissions.deny | length) == (($manifest.deny.files | length) + ($manifest.deny.commands | length))
+    ($claude.permissions.deny | length) == (($manifest.deny.files | length) + ($manifest.deny.commands | length) + ($manifest.deny.claude_commands | length))
+    and ($claude.permissions.deny | index("Bash(git clean *)")) != null
+    and ($agy.permissions.deny | map(select(test("git"))) | length) == 0
     and ($claude.permissions.deny | map(select(. == "Read(~/.ssh)" or . == "Read(~/.env)")) | length) == 0
     # Antigravity CLI and Desktop deny rules match each other and contain >20 rules
     and ($agy.permissions.deny | length) > 20
