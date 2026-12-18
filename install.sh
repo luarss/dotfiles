@@ -63,6 +63,9 @@ generate_profiles() {
   base="$(<"$DOTFILES/settings.base.json")"
   perms="{}"
   [ -f "$DOTFILES/file-permissions.json" ] && perms="$(<"$DOTFILES/file-permissions.json")"
+  local user_tmp=""
+  [ "$(uname -s)" = "Darwin" ] && user_tmp="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true)"
+  user_tmp="${user_tmp%/}"
   local name dir token_var token pentry
   while IFS=$'\x1f' read -r name dir token_var pentry; do
     token=""
@@ -76,7 +79,7 @@ generate_profiles() {
     echo "LINK  $HOME/$dir/status-line.sh -> $DOTFILES/status-line.sh"
     echo "LINK  $HOME/$dir/models.json -> $DOTFILES/models.json"
     jq -n --argjson base "$base" --argjson perms "$perms" --argjson p "$pentry" --arg token "$token" \
-      -f "$DOTFILES/gen-settings.jq" > "$HOME/$dir/settings.json"
+      --arg user_tmp "$user_tmp" -f "$DOTFILES/gen-settings.jq" > "$HOME/$dir/settings.json"
     echo "GEN   $HOME/$dir/settings.json ($name)"
   done < <(jq -r --arg only "$only" '
     . as $all | to_entries[]

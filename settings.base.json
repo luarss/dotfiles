@@ -83,5 +83,47 @@
         "instructionFiles": "claude-md-or-agents-md"
       }
     }
+  },
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": false,
+    "network": {
+      "allowedDomains": [
+        "registry.npmjs.org",
+        "pypi.org",
+        "files.pythonhosted.org"
+      ]
+    },
+    "credentials": {
+      "envVars": [
+        {
+          "name": "ANTHROPIC_AUTH_TOKEN",
+          "mode": "deny"
+        },
+        {
+          "name": "DEEPSEEK_AUTH_TOKEN",
+          "mode": "deny"
+        },
+        {
+          "name": "XIAOMI_AUTH_TOKEN",
+          "mode": "deny"
+        },
+        {
+          "name": "GITHUB_TOKEN",
+          "mode": "deny"
+        },
+        {
+          "name": "GH_TOKEN",
+          "mode": "deny"
+        }
+      ]
+    }
+  },
+  "autoMode": {
+    "environment": [
+      "$defaults",
+      "Source control: my GitHub account luarss (including luarss/dotfiles), the nus-etp org, and the NUSXGrok account; repos under these are mine or my team's",
+      "~/work holds my work repos and ~/work/notes is my Obsidian vault, backed by its own git remote"
+    ]
   }
 }
