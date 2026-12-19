@@ -101,7 +101,10 @@
         "pypi.org",
         "files.pythonhosted.org",
         "fonts.googleapis.com",
-        "fonts.gstatic.com"
+        "fonts.gstatic.com",
+        "registry.terraform.io",
+        "releases.hashicorp.com",
+        "release-assets.githubusercontent.com"
       ],
       "allowLocalBinding": true
     },
