@@ -15,7 +15,12 @@
     "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1",
     "DISABLE_AUTOUPDATER": "1",
     "npm_config_force": "true",
-    "CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS": "1"
+    "CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS": "1",
+    "GIT_CONFIG_COUNT": "2",
+    "GIT_CONFIG_KEY_0": "url.https://github.com/.insteadOf",
+    "GIT_CONFIG_VALUE_0": "git@github.com:",
+    "GIT_CONFIG_KEY_1": "url.https://github.com/.insteadOf",
+    "GIT_CONFIG_VALUE_1": "ssh://git@github.com/"
   },
   "permissions": {
     "defaultMode": "default",
@@ -90,6 +95,7 @@
     "enableWeakerNetworkIsolation": true,
     "network": {
       "allowedDomains": [
+        "github.com",
         "api.github.com",
         "registry.npmjs.org",
         "pypi.org",
