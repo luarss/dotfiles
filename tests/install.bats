@@ -50,6 +50,7 @@ setup_file() {
     DOTFILES_SKIP_FINDER_DEFAULTS=1
     DOTFILES_SKIP_SPOTLIGHT_EXCLUSIONS=1
     DOTFILES_OFFICE_USERS=no-such-office-user
+    DOTFILES_WORK_HOSTNAME=no-such-work-host
   )
 
   # 1. Clean Linux personal install (with .grok present and Finder defaults enabled to verify both are skipped)
@@ -203,6 +204,7 @@ setup() {
   export DOTFILES_SKIP_FINDER_DEFAULTS=1
   export DOTFILES_SKIP_SPOTLIGHT_EXCLUSIONS=1
   export DOTFILES_OFFICE_USERS="no-such-office-user"
+  export DOTFILES_WORK_HOSTNAME="no-such-work-host"
 }
 
 # --- Linux: scoped install (default profile only, no zsh/ZDOTDIR) ---
