@@ -1,6 +1,10 @@
 # AGENTS.md
 
-Personal macOS/zsh dotfiles, installed by `install.sh`. Run the tests with `bats tests/` (CI runs `bats -j "$(nproc)" --no-parallelize-within-files tests/` on Ubuntu). Re-run `./install.sh` after editing anything it copies rather than symlinks.
+Personal macOS/zsh dotfiles, installed by `install.sh`. Run the tests with `scripts/test.sh`, which runs one `bats` per test file in parallel without GNU parallel (`bats tests/` also works, serially; CI runs `bats -j "$(nproc)" --no-parallelize-within-files tests/` on Ubuntu). Re-run `./install.sh` after editing anything it copies rather than symlinks.
+
+## Test speed
+
+On macOS every exec is slow, and the first exec of a newly written executable costs ~170ms. So `tests/setup_suite.bash` puts the real git ahead of the `/usr/bin/git` xcrun shim, and test stubs must be written with `write_stub` from `tests/stub.bash`: it symlinks the stub to one dispatcher that already ran, and keeps the body in a file that `bash` reads. Keep each test file small enough that it does not become the parallel run's tail.
 
 ## Sources of truth
 

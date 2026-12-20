@@ -13,6 +13,8 @@
 # The script's env knobs (SESSION_LOG_*) point discovery + notes repo at
 # fixtures we build in setup.
 
+load stub
+
 setup_file() {
   export SCRIPT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)/scripts/daily-session-log.sh"
   export TEMPLATE_ROOT="$(mktemp -d)"
@@ -21,7 +23,7 @@ setup_file() {
   export SHARED_BIN="$TEMPLATE_ROOT/bin"
   mkdir -p "$SHARED_BIN"
 
-  cat > "$SHARED_BIN/agy" <<'EOF'
+  write_stub "$SHARED_BIN/agy" <<'EOF'
 #!/usr/bin/env bash
 # Ignore all args; emit a canned `agy --print` JSON response with a usage block so
 # the cost-audit path is exercised (1000 input + 100 output = 1100 total tokens).
@@ -53,9 +55,8 @@ else
   esac
 fi
 EOF
-  chmod +x "$SHARED_BIN/agy"
 
-  cat > "$SHARED_BIN/gh" <<'EOF'
+  write_stub "$SHARED_BIN/gh" <<'EOF'
 #!/usr/bin/env bash
 echo "gh $*" >> "$GH_CALLS_LOG"
 # 'pr view' returns nonzero (no existing PR) so the script takes the create path.
@@ -65,7 +66,6 @@ case "$1 $2" in
 esac
 exit 0
 EOF
-  chmod +x "$SHARED_BIN/gh"
 
   # Template fixture tree copied into each test's fresh ROOT.
   local tpl="$TEMPLATE_ROOT/tpl"

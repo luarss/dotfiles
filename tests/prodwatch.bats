@@ -2,6 +2,8 @@
 # Tests for .config/swiftbar/prodwatch.60s.sh:
 # Parsing and rendering of Claude and Antigravity usage metrics via ccusage --by-agent.
 
+load stub
+
 PRODWATCH="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)/.config/swiftbar/prodwatch.60s.sh"
 
 setup_file() {
@@ -10,14 +12,12 @@ setup_file() {
   export TODAY_COMPACT="$(date +%Y%m%d)"
   export TODAY_DASH="$(date +%Y-%m-%d)"
   mkdir -p "$QUIET_BIN"
-  printf '#!/bin/bash\necho '\''{"daily":[{"agent":"all","totalCost":0,"totalTokens":0,"agents":[]}]}'\''\n' > "$QUIET_BIN/ccusage"
-  printf '#!/bin/bash\nexit 0\n' > "$QUIET_BIN/gh"
-  printf '#!/bin/bash\nexit 0\n' > "$QUIET_BIN/python3"
-  printf '#!/bin/bash\nexit 0\n' > "$QUIET_BIN/ioreg"
-  printf '#!/bin/bash\nexit 0\n' > "$QUIET_BIN/diskutil"
-  printf '#!/bin/bash\nexit 1\n' > "$QUIET_BIN/df"
-  chmod +x "$QUIET_BIN/ccusage" "$QUIET_BIN/gh" "$QUIET_BIN/python3" \
-    "$QUIET_BIN/ioreg" "$QUIET_BIN/diskutil" "$QUIET_BIN/df"
+  printf '#!/bin/bash\necho '\''{"daily":[{"agent":"all","totalCost":0,"totalTokens":0,"agents":[]}]}'\''\n' | write_stub "$QUIET_BIN/ccusage"
+  printf '#!/bin/bash\nexit 0\n' | write_stub "$QUIET_BIN/gh"
+  printf '#!/bin/bash\nexit 0\n' | write_stub "$QUIET_BIN/python3"
+  printf '#!/bin/bash\nexit 0\n' | write_stub "$QUIET_BIN/ioreg"
+  printf '#!/bin/bash\nexit 0\n' | write_stub "$QUIET_BIN/diskutil"
+  printf '#!/bin/bash\nexit 1\n' | write_stub "$QUIET_BIN/df"
 }
 
 setup() {
@@ -27,17 +27,15 @@ setup() {
 stub_disk() {
   local stub_dir="$1" smart_status="$2" disk_free="$3" disk_used_percent="$4"
   printf '#!/bin/bash\n[ -n "%s" ] && echo "   SMART Status:              %s"\nexit 0\n' \
-    "$smart_status" "$smart_status" > "$stub_dir/diskutil"
+    "$smart_status" "$smart_status" | write_stub "$stub_dir/diskutil"
   printf '#!/bin/bash\n[ -n "%s" ] || exit 1\necho "Filesystem Size Used Avail Capacity iused ifree %%iused Mounted on"\necho "/dev/disk3s5 926Gi 800Gi %s %s%% 5.5M 1.3G 0%% /System/Volumes/Data"\n' \
-    "$disk_free" "$disk_free" "$disk_used_percent" > "$stub_dir/df"
-  chmod +x "$stub_dir/diskutil" "$stub_dir/df"
+    "$disk_free" "$disk_free" "$disk_used_percent" | write_stub "$stub_dir/df"
 }
 
 stub_github() {
   local stub_dir="$1" contributions="$2" prs="$3" remaining="$4" reset_at="${5:-2099-01-01T00:00:00Z}"
   printf '#!/bin/bash\necho call >> "%s/gh.calls"\nprintf '\''%%s\\n'\'' '\''{"data":{"viewer":{"contributionsCollection":{"contributionCalendar":{"weeks":[{"contributionDays":[{"date":"2000-01-01","contributionCount":500},{"date":"%s","contributionCount":%s}]}]}}},"prsOpened":{"issueCount":%s},"prsMerged":{"issueCount":2,"nodes":[{"number":16,"title":"feat: a | b","url":"https://github.com/o/r/pull/16","repository":{"nameWithOwner":"o/r"}},{"number":7,"title":"fix: c","url":"https://github.com/o/s/pull/7","repository":{"nameWithOwner":"o/s"}}]},"prsClosed":{"issueCount":1},"authorOpened":{"nodes":[{"url":"o/r#1"},{"url":"o/r#2"}]},"assigneeOpened":{"nodes":[{"url":"o/r#2"},{"url":"o/r#3"}]},"authorClosed":{"nodes":[{"url":"o/r#5"}]},"assigneeClosed":{"nodes":[]},"rateLimit":{"remaining":%s,"resetAt":"%s"}}}'\''\n' \
-    "$TEST_DIR" "$TODAY_DASH" "$contributions" "$prs" "$remaining" "$reset_at" > "$stub_dir/gh"
-  chmod +x "$stub_dir/gh"
+    "$TEST_DIR" "$TODAY_DASH" "$contributions" "$prs" "$remaining" "$reset_at" | write_stub "$stub_dir/gh"
 }
 
 run_prodwatch() {
@@ -62,14 +60,13 @@ setup_quiet_home() {
 
 stub_battery() {
   local stub_dir="$1" design="$2" nominal="$3" cycles="$4" failure="$5"
-  cat > "$stub_dir/ioreg" <<STUB
+  write_stub "$stub_dir/ioreg" <<STUB
 #!/bin/bash
 echo '      "CycleCount" = $cycles'
 echo '      "DesignCapacity" = $design'
 echo '      "NominalChargeCapacity" = $nominal'
 echo '      "PermanentFailureStatus" = $failure'
 STUB
-  chmod +x "$stub_dir/ioreg"
 }
 
 # Helper to run the usage parser directly on a JSON string
@@ -210,7 +207,7 @@ parse_usage() {
   # Create a stub ccusage that returns both Claude and Antigravity
   setup_cold_home
   local stub_dir="$TEST_DIR/bin"
-  cat > "$stub_dir/ccusage" <<'EOF'
+  write_stub "$stub_dir/ccusage" <<'EOF'
 #!/bin/bash
 cat <<'JSON'
 {
@@ -236,16 +233,14 @@ cat <<'JSON'
 }
 JSON
 EOF
-  chmod +x "$stub_dir/ccusage"
 
   stub_github "$stub_dir" 77 25 4999
 
-  cat > "$stub_dir/python3" <<'EOF'
+  write_stub "$stub_dir/python3" <<'EOF'
 #!/bin/bash
 cat >/dev/null
 printf '45\t49\n'
 EOF
-  chmod +x "$stub_dir/python3"
 
   stub_disk "$stub_dir" "Verified" "124Gi" "87"
 
@@ -361,12 +356,11 @@ EOF
 
 stub_counting_ccusage() {
   local stub_dir="$1" cost="$2"
-  cat > "$stub_dir/ccusage" <<EOF2
+  write_stub "$stub_dir/ccusage" <<EOF2
 #!/bin/bash
 echo call >> "$TEST_DIR/ccusage.calls"
 echo '{"daily":[{"agent":"all","totalCost":$cost,"totalTokens":0,"agents":[]}]}'
 EOF2
-  chmod +x "$stub_dir/ccusage"
 }
 
 @test "prodwatch reuses a fresh ccusage cache instead of re-running ccusage" {
@@ -427,8 +421,7 @@ EOF
   setup_cold_home
   seed_usage_cache 1.25
 
-  printf '#!/bin/bash\nexit 1\n' > "$TEST_DIR/bin/ccusage"
-  chmod +x "$TEST_DIR/bin/ccusage"
+  printf '#!/bin/bash\nexit 1\n' | write_stub "$TEST_DIR/bin/ccusage"
   run_prodwatch PRODWATCH_CCUSAGE_TTL=0
   [ "$status" -eq 0 ]
   [[ "$output" =~ "\$1.25 · 0 | font=Menlo size=13" ]]
@@ -438,11 +431,10 @@ EOF
   setup_cold_home
   seed_usage_cache 1.25
 
-  cat > "$TEST_DIR/bin/ccusage" <<'EOF'
+  write_stub "$TEST_DIR/bin/ccusage" <<'EOF'
 #!/bin/bash
 echo '{"daily":[{"agent":"all","totalCost":0.5,"totalTokens":1000,"agents":[{"agent":"claude","totalCost":0,"totalTokens":1000,"modelBreakdowns":[{"modelName":"claude-new","inputTokens":10,"outputTokens":10,"cacheCreationTokens":0,"cacheReadTokens":980,"cost":0}]}]}]}'
 EOF
-  chmod +x "$TEST_DIR/bin/ccusage"
   run_prodwatch PRODWATCH_CCUSAGE_TTL=0
   [ "$status" -eq 0 ]
   [[ "$output" =~ "\$1.25 · 0 | font=Menlo size=13" ]]
@@ -450,11 +442,10 @@ EOF
 
 @test "prodwatch accepts reports whose only unpriced model is a ccusage placeholder" {
   setup_cold_home
-  cat > "$TEST_DIR/bin/ccusage" <<'EOF'
+  write_stub "$TEST_DIR/bin/ccusage" <<'EOF'
 #!/bin/bash
 echo '{"daily":[{"agent":"all","totalCost":0.32,"totalTokens":3000000,"agents":[{"agent":"antigravity","totalCost":0.32,"totalTokens":3000000,"modelsUsed":["gemini-3.6-flash-low","model_placeholder_m437"],"modelBreakdowns":[{"modelName":"gemini-3.6-flash-low","inputTokens":1000,"outputTokens":0,"cacheCreationTokens":0,"cacheReadTokens":0,"cost":0.32},{"modelName":"model_placeholder_m437","inputTokens":2000,"outputTokens":0,"cacheCreationTokens":0,"cacheReadTokens":0,"cost":0}]}]}]}'
 EOF
-  chmod +x "$TEST_DIR/bin/ccusage"
 
   run_prodwatch
   [ "$status" -eq 0 ]
@@ -463,12 +454,11 @@ EOF
 
 @test "prodwatch renders without waiting for a slow ccusage and caches its result later" {
   setup_cold_home
-  cat > "$TEST_DIR/bin/ccusage" <<'EOF'
+  write_stub "$TEST_DIR/bin/ccusage" <<'EOF'
 #!/bin/bash
 sleep 0.8
 echo '{"daily":[{"agent":"all","totalCost":4.5,"totalTokens":0,"agents":[]}]}'
 EOF
-  chmod +x "$TEST_DIR/bin/ccusage"
 
   SECONDS=0
   run_prodwatch PRODWATCH_USAGE_WAIT=0
@@ -489,7 +479,7 @@ EOF
 
 stub_profile_ccusage() {
   local stub_dir="$1" default_report="$2" alt_report="$3"
-  cat > "$stub_dir/ccusage" <<EOF2
+  write_stub "$stub_dir/ccusage" <<EOF2
 #!/bin/bash
 echo "\$CLAUDE_CONFIG_DIR \$*" >> "$TEST_DIR/ccusage.calls"
 if [ "\$1" = claude ]; then
@@ -498,7 +488,6 @@ else
   echo '$default_report'
 fi
 EOF2
-  chmod +x "$stub_dir/ccusage"
 }
 
 @test "prodwatch adds alt profile usage to the Claude agent" {
@@ -599,8 +588,7 @@ EOF2
 @test "prodwatch keeps the last good GitHub cache when the API fails" {
   setup_quiet_home
   seed_github_cache 7 1 4999
-  printf '#!/bin/bash\necho "{\\"errors\\":[{\\"type\\":\\"RATE_LIMITED\\"}]}"\nexit 1\n' > "$TEST_DIR/bin/gh"
-  chmod +x "$TEST_DIR/bin/gh"
+  printf '#!/bin/bash\necho "{\\"errors\\":[{\\"type\\":\\"RATE_LIMITED\\"}]}"\nexit 1\n' | write_stub "$TEST_DIR/bin/gh"
   run_prodwatch PRODWATCH_GH_TTL=0
   [ "$status" -eq 0 ]
   [[ "$output" =~ "<> 7 · PR ↑1/✓0 |" ]]

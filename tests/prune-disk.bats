@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
 
+load stub
+
 setup() {
   local base; base="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
   SCRIPT="$base/bin/prune-disk"
@@ -11,15 +13,19 @@ setup() {
   mkdir -p "$HOME/work" "$ROOT/bin"
   touch "$CALLS"
 
-  for tool in docker colima uv pnpm npm yarn go brew; do
-    printf '#!/usr/bin/env bash\necho "%s $*" >> "$CALLS"\n' "$tool" > "$ROOT/bin/$tool"
-    chmod +x "$ROOT/bin/$tool"
+  for tool in colima uv pnpm npm yarn go brew; do
+    printf 'echo "%s $*" >> "$CALLS"\n' "$tool" | write_stub "$ROOT/bin/$tool"
   done
-  printf '[[ "$*" == "context show" ]] && echo colima || true\n' >> "$ROOT/bin/docker"
+  stub_docker colima
   export PATH="$ROOT/bin:$PATH"
 }
 
 teardown() { rm -rf "$ROOT"; }
+
+stub_docker() {
+  printf 'echo "docker $*" >> "$CALLS"\n[[ "$*" == "context show" ]] && echo %s || true\n' "$1" \
+    | write_stub "$ROOT/bin/docker"
+}
 
 make_node_modules() {
   local project="$HOME/work/$1"
@@ -56,7 +62,7 @@ make_node_modules() {
 }
 
 @test "skips fstrim when docker is not using colima" {
-  sed -i.bak 's/echo colima/echo default/' "$ROOT/bin/docker"
+  stub_docker default
   run bash "$SCRIPT" --run -y docker
   [ "$status" -eq 0 ]
   ! grep -q "fstrim" "$CALLS"
@@ -97,7 +103,7 @@ make_node_modules() {
 }
 
 @test "skips docker when it is not running" {
-  printf '#!/usr/bin/env bash\nexit 1\n' > "$ROOT/bin/docker"
+  echo 'exit 1' | write_stub "$ROOT/bin/docker"
   run bash "$SCRIPT" --run -y docker
   [ "$status" -eq 0 ]
   [[ "$output" == *"docker not running, skipping"* ]]

@@ -15,7 +15,7 @@ if [ "$tries" -ge "$max_tries" ]; then
   exit 0
 fi
 
-if bats "$repo_root/tests" >&2; then
+if "$repo_root/scripts/test.sh" >&2; then
   rm -f "$tries_file"
   exit 0
 fi
