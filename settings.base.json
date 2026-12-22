@@ -111,7 +111,9 @@
     "filesystem": {
       "allowWrite": [
         "~/Library/pnpm",
-        "~/.npm"
+        "~/.npm",
+        "~/.cache/uv",
+        "~/work/wiki"
       ],
       "denyWrite": [
         "~/Library/pnpm/bin"
