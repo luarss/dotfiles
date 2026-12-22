@@ -17,6 +17,7 @@ setup() {
     printf 'echo "%s $*" >> "$CALLS"\n' "$tool" | write_stub "$ROOT/bin/$tool"
   done
   stub_docker colima
+  echo 'exit 1' | write_stub "$ROOT/bin/pgrep"
   export PATH="$ROOT/bin:$PATH"
 }
 
@@ -78,6 +79,15 @@ make_node_modules() {
   grep -q "uv cache prune" "$CALLS"
   grep -q "pnpm store prune" "$CALLS"
   grep -q "brew cleanup -s" "$CALLS"
+}
+
+@test "skips uv cache prune while another uv process runs" {
+  echo 'exit 0' | write_stub "$ROOT/bin/pgrep"
+  run bash "$SCRIPT" --run -y caches
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"skipping uv cache prune"* ]]
+  ! grep -q "uv cache prune" "$CALLS"
+  grep -q "pnpm store prune" "$CALLS"
 }
 
 @test "--run asks before each step and skips on no" {

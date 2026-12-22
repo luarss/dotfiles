@@ -126,8 +126,10 @@ docker_step() {
   fi
 }
 
+uv_in_use() { pgrep -x uv >/dev/null 2>&1; }
+
 cache_commands() {
-  has uv && echo "uv cache prune"
+  has uv && ! uv_in_use && echo "uv cache prune"
   has pnpm && echo "pnpm store prune"
   has npm && echo "npm cache clean --force"
   has yarn && echo "yarn cache clean"
@@ -140,6 +142,9 @@ caches_step() {
   print_sizes "${CACHE_DIRS[@]}"
   if $run_mode && ! confirm "Clean package manager caches?"; then
     return
+  fi
+  if has uv && uv_in_use; then
+    echo "  skipping uv cache prune: another uv process is running"
   fi
   local command
   while IFS= read -r command; do
