@@ -222,4 +222,4 @@ main() {
   df -h "$HOME" | tail -1
 }
 
-main "$@"
+main "$@"; exit

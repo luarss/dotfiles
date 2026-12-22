@@ -119,6 +119,18 @@ make_node_modules() {
   [[ "$output" == *"docker not running, skipping"* ]]
 }
 
+@test "survives its own file being rewritten while it runs" {
+  cp "$SCRIPT" "$ROOT/prune-disk"
+  : > "$ROOT/out"
+  {
+    until grep -q 'y/N' "$ROOT/out"; do :; done
+    { sed -n 1,2p "$SCRIPT"; echo "# shifted offsets padding padding padding padding"; sed -n '3,$p' "$SCRIPT"; } > "$ROOT/new"
+    cat "$ROOT/new" > "$ROOT/prune-disk"
+    echo n
+  } | bash "$ROOT/prune-disk" --run caches > "$ROOT/out" 2>&1
+  [[ "$(cat "$ROOT/out")" != *"syntax error"* ]]
+}
+
 @test "rejects unknown arguments" {
   run bash "$SCRIPT" bogus
   [ "$status" -eq 2 ]
