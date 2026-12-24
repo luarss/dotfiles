@@ -189,7 +189,7 @@ EOF
   printf '{"pid":%s,"cwd":"%s"}\n' "$$" "$WORK/etp-foo" > "$PROFILE/sessions/1.json"
   run "$SCRIPT" --apply etp-foo foo
   [ "$status" -eq 1 ]
-  [[ "$output" == *"close all Claude sessions"* ]]
+  [[ "$output" == *"close the BLOCKED Claude sessions"* ]]
   [ -d "$WORK/etp-foo" ]
 }
 
@@ -199,4 +199,23 @@ EOF
   run "$SCRIPT" --apply etp-foo foo
   [ "$status" -eq 1 ]
   [[ "$output" == *"both"* ]]
+}
+
+@test "a live session in a profile with no changes does not stop the run" {
+  make_fixture
+  mkdir -p "$HOME/.claude-other/projects" "$HOME/.claude-other/sessions"
+  printf '{"pid":%s,"cwd":"%s"}\n' "$$" "$WORK/wiki" > "$HOME/.claude-other/sessions/1.json"
+  run "$SCRIPT" --apply etp-foo foo
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"LIVE"*".claude-other"* ]]
+  [ -d "$WORK/foo" ]
+}
+
+@test "a live session inside the repo stops the run from any profile" {
+  make_fixture
+  mkdir -p "$HOME/.claude-other/projects" "$HOME/.claude-other/sessions"
+  printf '{"pid":%s,"cwd":"%s"}\n' "$$" "$WORK/etp-foo/src" > "$HOME/.claude-other/sessions/1.json"
+  run "$SCRIPT" --apply etp-foo foo
+  [ "$status" -eq 1 ]
+  [ -d "$WORK/etp-foo" ]
 }

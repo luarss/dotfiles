@@ -145,12 +145,40 @@ def live_sessions(profile):
     return sessions
 
 
-def check_live_sessions(profiles, apply):
-    found = [(profile, pid, cwd) for profile in profiles for pid, cwd in live_sessions(profile)]
-    for profile, pid, cwd in found:
-        report("LIVE", f"{profile.name} pid {pid} in {cwd}")
-    if found and apply:
-        fail("close all Claude sessions first, because a live session overwrites .claude.json")
+def config_is_affected(config_path, path_pairs):
+    config = json.loads(config_path.read_text())
+    paths = [*config.get("projects", {}), *(path for paths in config.get("githubRepoPaths", {}).values() for path in paths)]
+    return any(map_path(path, path_pairs) for path in paths)
+
+
+def history_is_affected(profile, path_pairs):
+    history_path = profile / "history.jsonl"
+    if not history_path.is_file():
+        return False
+    with history_path.open() as handle:
+        return any(remap_history_line(line, path_pairs)[1] for line in handle)
+
+
+def profile_is_affected(home, profile, plan):
+    stores = (store for store in (profile / "projects").iterdir() if store.is_dir())
+    if any(resolve_store_target(store, plan) not in (None, "?") for store in stores):
+        return True
+    if any(config_is_affected(config_path, plan.path_pairs) for config_path in config_files(home, profile)):
+        return True
+    return history_is_affected(profile, plan.path_pairs)
+
+
+def check_live_sessions(home, profiles, plan, apply):
+    blocked = False
+    for profile in profiles:
+        sessions = live_sessions(profile)
+        affected = bool(sessions) and profile_is_affected(home, profile, plan)
+        for pid, cwd in sessions:
+            blocks = affected or map_path(cwd, plan.path_pairs) is not None
+            blocked = blocked or blocks
+            report("BLOCKED" if blocks else "LIVE", f"{profile.name} pid {pid} in {cwd}")
+    if blocked and apply:
+        fail("close the BLOCKED Claude sessions first, because a live session overwrites the files of its profile")
 
 
 def move_on_disk(plan, apply):
@@ -431,7 +459,7 @@ def main():
     text_roots = [Path(root).expanduser() for root in arguments.text_root] if arguments.text_root else [work_dir / name for name in DEFAULT_TEXT_ROOTS]
 
     print(f"{'APPLY' if arguments.apply else 'DRY RUN'}: {plan.old_root} -> {plan.new_root}")
-    check_live_sessions(profiles, arguments.apply)
+    check_live_sessions(home, profiles, plan, arguments.apply)
     move_on_disk(plan, arguments.apply)
     conflicts = []
     for profile in profiles:
