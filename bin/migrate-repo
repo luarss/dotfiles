@@ -1,0 +1,452 @@
+#!/usr/bin/env python3
+import argparse
+import filecmp
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+CWD_PATTERN = re.compile(r'"cwd":"((?:[^"\\]|\\.)*)"')
+TEXT_SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".terraform", ".obsidian"}
+MAX_TEXT_BYTES = 5_000_000
+CWD_SAMPLE_FILES = 5
+COMPARE_CHUNK_BYTES = 1_048_576
+CWD_SAMPLE_LINES = 200
+DEFAULT_TEXT_ROOTS = ("wiki", "notes")
+
+
+@dataclass
+class Plan:
+    home: Path
+    work_dir: Path
+    old_root: Path
+    new_root: Path
+    move_main: bool
+    sibling_pairs: list = field(default_factory=list)
+    nested_worktrees: list = field(default_factory=list)
+
+    @property
+    def path_pairs(self):
+        pairs = [(str(self.old_root), str(self.new_root)), *self.sibling_pairs]
+        return sorted(pairs, key=lambda pair: len(pair[0]), reverse=True)
+
+
+@dataclass
+class MergeResult:
+    moved: int = 0
+    identical: int = 0
+    conflicts: list = field(default_factory=list)
+
+
+def fail(message):
+    print(f"migrate-repo: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def report(action, detail):
+    print(f"  {action:<9} {detail}")
+
+
+def encode_path(path):
+    return re.sub(r"[^A-Za-z0-9]", "-", path)
+
+
+def map_path(path, path_pairs):
+    for old_path, new_path in path_pairs:
+        if path == old_path or path.startswith(old_path + "/"):
+            return new_path + path[len(old_path):]
+    return None
+
+
+def run_git(repo, *arguments):
+    result = subprocess.run(["git", "-C", str(repo), *arguments], capture_output=True, text=True)
+    if result.returncode != 0:
+        fail(f"git {' '.join(arguments)} failed in {repo}:\n{result.stderr.strip()}")
+    return result.stdout
+
+
+def list_linked_worktrees(repo):
+    records = []
+    for block in run_git(repo, "worktree", "list", "--porcelain").strip().split("\n\n"):
+        lines = block.splitlines()
+        if not lines or not lines[0].startswith("worktree "):
+            continue
+        flags = {line.split(" ", 1)[0] for line in lines[1:]}
+        records.append({"path": Path(lines[0][len("worktree "):]), "locked": "locked" in flags, "prunable": "prunable" in flags})
+    return records[1:]
+
+
+def classify_worktrees(plan, repo_root):
+    old_name, new_name = plan.old_root.name, plan.new_root.name
+    for record in list_linked_worktrees(repo_root):
+        path = record["path"]
+        if path.is_relative_to(repo_root):
+            if path.exists():
+                plan.nested_worktrees.append(path.relative_to(repo_root))
+            continue
+        if path.parent != plan.work_dir or not path.name.startswith(old_name + "-") or not path.exists():
+            continue
+        target = plan.work_dir / (new_name + path.name[len(old_name):])
+        if target.exists():
+            fail(f"worktree target already exists: {target}")
+        if record["locked"]:
+            fail(f"worktree is locked, unlock it first: git -C {repo_root} worktree unlock {path}")
+        plan.sibling_pairs.append((str(path), str(target)))
+
+
+def build_plan(home, work_dir, old_name, new_name):
+    old_root, new_root = work_dir / old_name, work_dir / new_name
+    if old_root.exists() and new_root.exists():
+        fail(f"both {old_root} and {new_root} exist")
+    if not old_root.exists() and not new_root.exists():
+        fail(f"neither {old_root} nor {new_root} exists")
+    plan = Plan(home=home, work_dir=work_dir, old_root=old_root, new_root=new_root, move_main=old_root.exists())
+    repo_root = old_root if plan.move_main else new_root
+    if (repo_root / ".git").is_dir():
+        classify_worktrees(plan, repo_root)
+    return plan
+
+
+def find_profiles(home):
+    return sorted(path for path in home.glob(".claude*") if (path / "projects").is_dir())
+
+
+def config_files(home, profile):
+    candidates = [profile / ".claude.json"]
+    if profile.name == ".claude":
+        candidates.append(home / ".claude.json")
+    return [path for path in candidates if path.is_file()]
+
+
+def pid_is_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def live_sessions(profile):
+    sessions = []
+    for session_file in sorted((profile / "sessions").glob("*.json")):
+        try:
+            session = json.loads(session_file.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(session.get("pid"), int) and pid_is_alive(session["pid"]):
+            sessions.append((session["pid"], session.get("cwd", "?")))
+    return sessions
+
+
+def check_live_sessions(profiles, apply):
+    found = [(profile, pid, cwd) for profile in profiles for pid, cwd in live_sessions(profile)]
+    for profile, pid, cwd in found:
+        report("LIVE", f"{profile.name} pid {pid} in {cwd}")
+    if found and apply:
+        fail("close all Claude sessions first, because a live session overwrites .claude.json")
+
+
+def move_on_disk(plan, apply):
+    if plan.move_main:
+        report("MOVE", f"{plan.old_root} -> {plan.new_root}")
+        report("GIT", f"worktree repair ({len(plan.nested_worktrees)} nested worktrees)")
+    for old_path, new_path in plan.sibling_pairs:
+        report("GIT", f"worktree move {old_path} -> {new_path}")
+    if not apply:
+        return
+    if plan.move_main:
+        os.rename(plan.old_root, plan.new_root)
+        nested_paths = [str(plan.new_root / relative) for relative in plan.nested_worktrees]
+        run_git(plan.new_root, "worktree", "repair", *nested_paths)
+    for old_path, new_path in plan.sibling_pairs:
+        run_git(plan.new_root, "worktree", "move", old_path, new_path)
+
+
+def sample_cwds(store):
+    cwds = set()
+    for transcript in sorted(store.glob("*.jsonl"))[:CWD_SAMPLE_FILES]:
+        with transcript.open(errors="replace") as handle:
+            for _, line in zip(range(CWD_SAMPLE_LINES), handle):
+                for match in CWD_PATTERN.finditer(line):
+                    cwds.add(json.loads(f'"{match.group(1)}"'))
+    return cwds
+
+
+def resolve_store_target(store, plan):
+    path_pairs = plan.path_pairs
+    for old_path, new_path in path_pairs:
+        old_code, new_code = encode_path(old_path), encode_path(new_path)
+        if store.name == old_code or store.name.startswith(old_code + "--"):
+            return new_code + store.name[len(old_code):]
+    if not store.name.startswith(encode_path(str(plan.old_root)) + "-"):
+        return None
+    for cwd in sample_cwds(store):
+        mapped = map_path(cwd, path_pairs)
+        if mapped and encode_path(cwd) == store.name:
+            return encode_path(mapped)
+    return "?"
+
+
+def is_prefix_of(shorter, longer):
+    if not (shorter.is_file() and longer.is_file()) or shorter.stat().st_size > longer.stat().st_size:
+        return False
+    with shorter.open("rb") as short_handle, longer.open("rb") as long_handle:
+        while chunk := short_handle.read(COMPARE_CHUNK_BYTES):
+            if long_handle.read(len(chunk)) != chunk:
+                return False
+    return True
+
+
+def merge_tree(source, target, apply, result):
+    if not target.exists():
+        result.moved += 1
+        if apply:
+            source.rename(target)
+        return
+    if source.is_dir() and target.is_dir():
+        for child in sorted(source.iterdir()):
+            merge_tree(child, target / child.name, apply, result)
+        if apply and not any(source.iterdir()):
+            source.rmdir()
+        return
+    if source.is_file() and target.is_file() and filecmp.cmp(source, target, shallow=False):
+        result.identical += 1
+        if apply:
+            source.unlink()
+        return
+    if source.suffix == ".jsonl" and is_prefix_of(source, target):
+        result.identical += 1
+        if apply:
+            source.unlink()
+        return
+    if source.suffix == ".jsonl" and is_prefix_of(target, source):
+        result.moved += 1
+        if apply:
+            os.replace(source, target)
+        return
+    result.conflicts.append(source)
+
+
+def migrate_stores(profile, plan, apply):
+    conflicts = []
+    for store in sorted((profile / "projects").iterdir()):
+        target_name = resolve_store_target(store, plan) if store.is_dir() else None
+        if target_name is None:
+            continue
+        if target_name == "?":
+            report("LEFT", f"{profile.name}/projects/{store.name} (not a path under the repo or a live worktree)")
+            continue
+        target = store.with_name(target_name)
+        if not target.exists():
+            report("STORE", f"{profile.name}: {store.name} -> {target_name}")
+            if apply:
+                store.rename(target)
+            continue
+        result = MergeResult()
+        merge_tree(store, target, apply, result)
+        report("MERGE", f"{profile.name}: {store.name} -> {target_name} "
+               f"(moved {result.moved}, duplicates removed {result.identical}, conflicts {len(result.conflicts)})")
+        for conflict in result.conflicts:
+            report("CONFLICT", str(conflict))
+        conflicts.extend(result.conflicts)
+    return conflicts
+
+
+def backup_file(path, backup_dir, profile):
+    destination = backup_dir / profile.name
+    destination.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(path, destination / path.name)
+
+
+def write_atomic(path, text):
+    temporary = path.with_name(path.name + ".migrate-tmp")
+    temporary.write_text(text)
+    os.chmod(temporary, path.stat().st_mode & 0o777)
+    os.replace(temporary, path)
+
+
+def merge_project_entries(old_entry, new_entry):
+    merged = {**old_entry, **new_entry}
+    tools = [*new_entry.get("allowedTools", []), *old_entry.get("allowedTools", [])]
+    merged["allowedTools"] = list(dict.fromkeys(tools))
+    merged["hasTrustDialogAccepted"] = bool(old_entry.get("hasTrustDialogAccepted") or new_entry.get("hasTrustDialogAccepted"))
+    return merged
+
+
+def remap_projects(projects, path_pairs):
+    remapped, changes = {}, 0
+    for key, entry in projects.items():
+        if map_path(key, path_pairs) is None:
+            remapped[key] = entry
+    for key, entry in projects.items():
+        new_key = map_path(key, path_pairs)
+        if new_key is None:
+            continue
+        changes += 1
+        remapped[new_key] = merge_project_entries(entry, remapped[new_key]) if new_key in remapped else entry
+    return remapped, changes
+
+
+def remap_repo_paths(repo_paths, path_pairs):
+    changes = 0
+    for repo, paths in repo_paths.items():
+        mapped = [map_path(path, path_pairs) or path for path in paths]
+        changes += sum(1 for before, after in zip(paths, mapped) if before != after)
+        repo_paths[repo] = list(dict.fromkeys(mapped))
+    return changes
+
+
+def migrate_config(config_path, profile, plan, apply, backup_dir):
+    config = json.loads(config_path.read_text())
+    config["projects"], project_changes = remap_projects(config.get("projects", {}), plan.path_pairs)
+    repo_changes = remap_repo_paths(config.get("githubRepoPaths", {}), plan.path_pairs)
+    if not project_changes and not repo_changes:
+        return
+    report("CONFIG", f"{config_path}: {project_changes} project keys, {repo_changes} repo paths")
+    if apply:
+        backup_file(config_path, backup_dir, profile)
+        write_atomic(config_path, json.dumps(config, indent=2, ensure_ascii=False))
+
+
+def remap_history_line(line, path_pairs):
+    try:
+        entry = json.loads(line)
+    except ValueError:
+        return line, False
+    new_project = map_path(entry.get("project") or "", path_pairs) if isinstance(entry, dict) else None
+    if new_project is None:
+        return line, False
+    entry["project"] = new_project
+    return json.dumps(entry, separators=(",", ":"), ensure_ascii=False) + "\n", True
+
+
+def migrate_history(profile, plan, apply, backup_dir):
+    history_path = profile / "history.jsonl"
+    if not history_path.is_file():
+        return
+    results = [remap_history_line(line, plan.path_pairs) for line in history_path.read_text().splitlines(keepends=True)]
+    changes = sum(1 for _, changed in results if changed)
+    if not changes:
+        return
+    report("HISTORY", f"{history_path}: {changes} prompts")
+    if apply:
+        backup_file(history_path, backup_dir, profile)
+        write_atomic(history_path, "".join(line for line, _ in results))
+
+
+def build_text_pattern(plan):
+    names = {Path(old_path).name: Path(new_path).name for old_path, new_path in plan.path_pairs}
+    prefixes = [str(plan.work_dir) + "/"]
+    if plan.work_dir.is_relative_to(plan.home):
+        relative = str(plan.work_dir.relative_to(plan.home))
+        prefixes += [f"~/{relative}/", f"$HOME/{relative}/"]
+    prefix_group = "|".join(re.escape(prefix) for prefix in prefixes)
+    name_group = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+    pattern = re.compile(rf"({prefix_group})({name_group})(?![A-Za-z0-9_-])(?!\.[A-Za-z0-9])")
+    return pattern, names
+
+
+def is_small_regular_file(path):
+    try:
+        return not path.is_symlink() and path.stat().st_size <= MAX_TEXT_BYTES
+    except OSError:
+        return False
+
+
+def iter_text_files(root):
+    for directory, subdirectories, filenames in os.walk(root):
+        subdirectories[:] = [name for name in subdirectories if name not in TEXT_SKIP_DIRS]
+        for filename in filenames:
+            path = Path(directory) / filename
+            if is_small_regular_file(path):
+                yield path
+
+
+def rewrite_text_file(path, pattern, names, apply):
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return 0
+    if "\0" in text:
+        return 0
+    rewritten, count = pattern.subn(lambda match: match.group(1) + names[match.group(2)], text)
+    if count and apply:
+        write_atomic(path, rewritten)
+    return count
+
+
+def migrate_text(roots, plan, apply):
+    pattern, names = build_text_pattern(plan)
+    for root in roots:
+        files, references = 0, 0
+        for path in iter_text_files(root):
+            count = rewrite_text_file(path, pattern, names, apply)
+            files += 1 if count else 0
+            references += count
+        if references:
+            report("TEXT", f"{root}: {references} references in {files} files")
+
+
+def memory_roots(profiles):
+    return [path for profile in profiles for path in sorted((profile / "projects").glob("*/memory")) if path.is_dir()]
+
+
+def verify(plan, conflicts):
+    problems = [f"conflict, kept in the old store: {path}" for path in conflicts]
+    if (plan.new_root / ".git").is_dir():
+        problems += [f"prunable worktree: {record['path']}" for record in list_linked_worktrees(plan.new_root) if record["prunable"]]
+    for problem in problems:
+        report("CHECK", problem)
+    return not problems
+
+
+def parse_arguments():
+    parser = argparse.ArgumentParser(description="Rename a repo folder under the work directory and keep git worktrees, Claude sessions, memories and text references connected.")
+    parser.add_argument("old_name")
+    parser.add_argument("new_name")
+    parser.add_argument("--apply", action="store_true", help="make the changes (default is a dry run)")
+    parser.add_argument("--dry-run", action="store_true", help="show the changes only (default)")
+    parser.add_argument("--work-dir", default=os.environ.get("MIGRATE_REPO_WORK_DIR", "~/work"))
+    parser.add_argument("--text-root", action="append", help="folder in which to change path references (default: wiki and notes in the work directory)")
+    arguments = parser.parse_args()
+    if arguments.apply and arguments.dry_run:
+        parser.error("use --apply or --dry-run, not both")
+    return arguments
+
+
+def main():
+    arguments = parse_arguments()
+    home = Path(os.path.realpath(Path.home()))
+    work_dir = Path(os.path.realpath(Path(arguments.work_dir).expanduser()))
+    plan = build_plan(home, work_dir, arguments.old_name, arguments.new_name)
+    profiles = find_profiles(home)
+    backup_dir = home / ".cache" / "migrate-repo" / time.strftime("%Y%m%d-%H%M%S")
+    text_roots = [Path(root).expanduser() for root in arguments.text_root] if arguments.text_root else [work_dir / name for name in DEFAULT_TEXT_ROOTS]
+
+    print(f"{'APPLY' if arguments.apply else 'DRY RUN'}: {plan.old_root} -> {plan.new_root}")
+    check_live_sessions(profiles, arguments.apply)
+    move_on_disk(plan, arguments.apply)
+    conflicts = []
+    for profile in profiles:
+        conflicts += migrate_stores(profile, plan, arguments.apply)
+        for config_path in config_files(home, profile):
+            migrate_config(config_path, profile, plan, arguments.apply, backup_dir)
+        migrate_history(profile, plan, arguments.apply, backup_dir)
+    migrate_text([*memory_roots(profiles), *(root for root in text_roots if root.is_dir())], plan, arguments.apply)
+
+    if not arguments.apply:
+        print("No changes made. Run again with --apply.")
+        return 0
+    print(f"Backups: {backup_dir}")
+    return 0 if verify(plan, conflicts) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
